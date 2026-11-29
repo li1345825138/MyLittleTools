@@ -21,16 +21,16 @@ final class Cli {
     private final PrintStream out;
     private final PrintStream err;
     private final Consumer<Exception> logSink;
-    private final Supplier<Progress> progress;
+    private final Supplier<Progress> progressFactory;
     private final Path database;
     private final Supplier<String> helpText;
 
     Cli(PrintStream out, PrintStream err, Consumer<Exception> logSink,
-        Supplier<Progress> progress, Path database, Supplier<String> helpText) {
+        Supplier<Progress> progressFactory, Path database, Supplier<String> helpText) {
         this.out = out;
         this.err = err;
         this.logSink = logSink;
-        this.progress = progress;
+        this.progressFactory = progressFactory;
         this.database = database;
         this.helpText = helpText;
     }
@@ -42,42 +42,36 @@ final class Cli {
 
     int run(String[] args) {
         try {
+            Progress runProgress = progressFactory.get();
             if (args.length == 0) {
-                printHelp();
-                return 0;
+                return printHelp(0);
             }
 
             Option option = Option.resolve(args[0]).orElse(null);
             if (option == null || args.length - 1 < option.argCount()) {
-                printHelp();
-                return 2;
+                return printHelp(2);
             }
 
-            if (option == Option.HELP_MSG) {
-                printHelp();
-                return 0;
-            }
-
-            return runTool(option, Arrays.copyOfRange(args, 1, args.length));
+            return dispatch(option, Arrays.copyOfRange(args, 1, args.length), runProgress);
         } catch (Exception e) {
-            try {
-                logSink.accept(e);
-            } catch (RuntimeException ignored) {
-                // Preserve the original failure even when the log cannot be written.
-            }
-            err.println(e.getLocalizedMessage());
-            return 1;
+            return reportInternalFailure(e);
         }
     }
 
-    private int runTool(Option option, String[] arguments) throws Exception {
-        Progress runProgress = progress.get();
+    private int dispatch(Option option, String[] arguments, Progress runProgress) throws Exception {
         try {
             switch (option) {
+                case HELP_MSG -> {
+                    return printHelp(0);
+                }
                 case HASH_COMPARE -> compareHash(arguments);
                 case RAND_PASS -> generatePassword(arguments);
                 case VIEW_SQL -> viewSqlite(arguments);
-                default -> new CommandProcessor(option, runProgress).process(arguments);
+                case WEBP_TO_JPG -> convertWebp(arguments, runProgress);
+                case JPGS_TO_PDF -> convertJpgsToPdf(arguments, runProgress);
+                case MERGE_PDFS -> mergePdfs(arguments, runProgress);
+                case MERGE_MULTI_JPGS -> mergeImages(arguments, runProgress);
+                default -> throw new IllegalStateException(option + " has no handler");
             }
             return 0;
         } catch (UsageException e) {
@@ -110,6 +104,52 @@ final class Cli {
         }
     }
 
+    private void convertWebp(String[] arguments, Progress runProgress) throws IOException {
+        List<Path> webps = filesIn(arguments[0], ".webp");
+        WebpConverter.Result result = new WebpConverter().convert(webps, runProgress);
+        out.printf("Converted %d WEBP file(s) to JPG%n", result.outputs().size());
+    }
+
+    private void convertJpgsToPdf(String[] arguments, Progress runProgress) throws IOException {
+        List<Path> images = filesIn(arguments[0], ".jpg");
+        JpgToPdf.Result result = new JpgToPdf().convert(images, outputPath(arguments[1]), runProgress);
+        out.printf("Wrote %d page(s) to %s%n", result.pageCount(), result.output());
+    }
+
+    private void mergePdfs(String[] arguments, Progress runProgress) throws IOException {
+        List<Path> pdfs = filesIn(arguments[0], ".pdf");
+        PdfMerger.Result result = new PdfMerger().merge(pdfs, outputPath(arguments[1]), runProgress);
+        out.printf("Merged %d PDF(s) into %s%n", result.sourceCount(), result.output());
+    }
+
+    private void mergeImages(String[] arguments, Progress runProgress) throws IOException {
+        List<Path> images = filesIn(arguments[0], ".jpg");
+        ImageStacker.Result result = new ImageStacker().stack(images, outputPath(arguments[1]), runProgress);
+        out.printf("Merged %d image(s) into %s (%dx%d)%n",
+                result.imageCount(), result.output(), result.width(), result.height());
+    }
+
+    /**
+     * @throws UsageException when the directory holds no files of that kind
+     */
+    private static List<Path> filesIn(String directory, String extension) throws IOException {
+        List<Path> files = FileFinder.find(Path.of(directory), extension);
+        if (files.isEmpty()) {
+            throw new UsageException("No " + extension + " files in " + directory);
+        }
+        return files;
+    }
+
+    /**
+     * @throws UsageException when the caller left the output name blank
+     */
+    private static Path outputPath(String name) {
+        if (name == null || name.isBlank()) {
+            throw new UsageException("An output file name is required");
+        }
+        return Path.of(name);
+    }
+
     /**
      * @throws UsageException when the argument is not a number
      */
@@ -121,8 +161,23 @@ final class Cli {
         }
     }
 
-    private void printHelp() {
-        out.println(helpText.get());
+    private int printHelp(int exitCodeOnSuccess) {
+        try {
+            out.println(helpText.get());
+            return exitCodeOnSuccess;
+        } catch (Exception e) {
+            return reportInternalFailure(e);
+        }
+    }
+
+    private int reportInternalFailure(Exception failure) {
+        try {
+            logSink.accept(failure);
+        } catch (RuntimeException ignored) {
+            // Preserve the original failure even when the log cannot be written.
+        }
+        err.println(failure.getLocalizedMessage());
+        return 1;
     }
 
     private static String loadHelpText() {

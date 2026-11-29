@@ -1,11 +1,17 @@
 package org.mytool;
 
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -14,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -30,6 +37,7 @@ class CliTest {
     private final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
     private final ByteArrayOutputStream stderr = new ByteArrayOutputStream();
     private final List<Exception> logged = new ArrayList<>();
+    private final List<RecordingProgress> progressRuns = new ArrayList<>();
 
     @TempDir
     private Path tempDir;
@@ -114,12 +122,104 @@ class CliTest {
     }
 
     @Test
-    void toolPreconditionFailurePrintsErrorWithoutLogging() {
-        assertEquals(2, cli().run(new String[]{"-w", tempDir.toString()}));
-        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
-        assertEquals("No .webp files in " + tempDir + System.lineSeparator(),
-                stderr.toString(StandardCharsets.UTF_8));
-        assertTrue(logged.isEmpty());
+    void webpConversionWritesAJpgBesideItsSource() throws IOException {
+        // A 1×1 lossy WEBP image.
+        byte[] webp = Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA");
+        Files.write(tempDir.resolve("pixel.webp"), webp);
+
+        assertEquals(0, cli().run(new String[]{"-w", tempDir.toString()}));
+        assertMediaSucceeded("Converted 1 WEBP file(s) to JPG", "reading pixel.webp", "writing pixel.jpg", "done");
+        BufferedImage output = ImageIO.read(tempDir.resolve("pixel.jpg").toFile());
+        assertEquals(1, output.getWidth());
+        assertEquals(1, output.getHeight());
+    }
+
+    @Test
+    void jpgsToPdfWritesOnePagePerImage() throws IOException {
+        writeJpg("01.jpg", 10, 10);
+        writeJpg("02.jpg", 10, 10);
+        Path output = tempDir.resolve("out.pdf");
+
+        assertEquals(0, cli().run(new String[]{"-p", tempDir.toString(), output.toString()}));
+        assertMediaSucceeded("Wrote 2 page(s) to " + output,
+                "reading 01.jpg", "done", "reading 02.jpg", "done", "writing out.pdf", "done");
+        try (PDDocument document = Loader.loadPDF(output.toFile())) {
+            assertEquals(2, document.getNumberOfPages());
+        }
+    }
+
+    @Test
+    void mergePdfsWritesTheCombinedDocument() throws IOException {
+        for (String name : List.of("01.pdf", "02.pdf")) {
+            try (PDDocument document = new PDDocument()) {
+                document.addPage(new PDPage());
+                document.save(tempDir.resolve(name).toFile());
+            }
+        }
+        Path output = tempDir.resolve("out.pdf");
+
+        assertEquals(0, cli().run(new String[]{"-m", tempDir.toString(), output.toString()}));
+        assertMediaSucceeded("Merged 2 PDF(s) into " + output,
+                "reading 01.pdf", "done", "reading 02.pdf", "done", "writing out.pdf", "done");
+        try (PDDocument document = Loader.loadPDF(output.toFile())) {
+            assertEquals(2, document.getNumberOfPages());
+        }
+    }
+
+    @Test
+    void mergeImagesWritesTheStackedImage() throws IOException {
+        writeJpg("01.jpg", 10, 10);
+        writeJpg("02.jpg", 10, 10);
+        Path output = tempDir.resolve("out.jpg");
+
+        assertEquals(0, cli().run(new String[]{"-mi", tempDir.toString(), output.toString()}));
+        assertMediaSucceeded("Merged 2 image(s) into " + output + " (10x20)",
+                "reading 01.jpg", "done", "reading 02.jpg", "done", "writing out.jpg", "done");
+        BufferedImage image = ImageIO.read(output.toFile());
+        assertEquals(10, image.getWidth());
+        assertEquals(20, image.getHeight(), "two 10px images stacked with no gap");
+    }
+
+    @Test
+    void reusingCliKeepsProgressSeparateForEachRun() throws IOException {
+        writeJpg("only.jpg", 10, 10);
+        Cli cli = cli();
+        Path first = tempDir.resolve("first.pdf");
+        Path second = tempDir.resolve("second.pdf");
+
+        assertEquals(0, cli.run(new String[]{"-p", tempDir.toString(), first.toString()}));
+        assertEquals(1, progressRuns.size());
+        assertEquals(0, cli.run(new String[]{"-p", tempDir.toString(), second.toString()}));
+        assertEquals(2, progressRuns.size());
+        assertEquals(List.of("reading only.jpg", "done", "writing first.pdf", "done"),
+                progressRuns.getFirst().steps);
+        assertEquals(List.of("reading only.jpg", "done", "writing second.pdf", "done"),
+                progressRuns.getLast().steps);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-w, .webp", "-p, .jpg", "-m, .pdf", "-mi, .jpg"})
+    void anEmptyDirectoryIsAUsageErrorForEveryMediaTool(String option, String extension) {
+        Path output = tempDir.resolve("out");
+
+        assertEquals(2, cli().run(new String[]{option, tempDir.toString(), output.toString()}));
+        assertMediaUsageError("No " + extension + " files in " + tempDir);
+    }
+
+    @Test
+    void aPathThatIsNotADirectoryIsAUsageError() {
+        Path missing = tempDir.resolve("missing");
+
+        assertEquals(2, cli().run(new String[]{"-mi", missing.toString(), "out.jpg"}));
+        assertMediaUsageError(missing + " is not a directory");
+    }
+
+    @Test
+    void aBlankOutputNameIsAUsageError() throws IOException {
+        writeJpg("01.jpg", 4, 4);
+
+        assertEquals(2, cli().run(new String[]{"-mi", tempDir.toString(), "  "}));
+        assertMediaUsageError("An output file name is required");
     }
 
     @Test
@@ -138,17 +238,13 @@ class CliTest {
     @NullSource
     @ValueSource(strings = {"-h", "-unknown", "-hash"})
     void helpSourceFailureOverridesTheExpectedExitCode(String option) {
-        IllegalStateException failure = new IllegalStateException("Help could not be loaded");
-        Cli cli = cli(logged::add, () -> {
-            throw failure;
-        });
         String[] args = option == null ? new String[0] : new String[]{option};
+        assertHelpSourceFailure(args, new IllegalStateException("Help could not be loaded"));
+    }
 
-        assertEquals(1, cli.run(args));
-        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
-        assertEquals("Help could not be loaded" + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
-        assertEquals(1, logged.size());
-        assertSame(failure, logged.getFirst());
+    @Test
+    void helpSourceUsageExceptionIsAnInternalFailure() {
+        assertHelpSourceFailure(new String[]{"-h"}, new UsageException("Help could not be loaded"));
     }
 
     @Test
@@ -164,10 +260,45 @@ class CliTest {
         assertEquals(1, logged.size());
     }
 
+    private void assertHelpSourceFailure(String[] args, RuntimeException failure) {
+        Cli cli = cli(logged::add, () -> {
+            throw failure;
+        });
+
+        assertEquals(1, cli.run(args));
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        assertEquals(failure.getMessage() + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
+        assertEquals(1, logged.size());
+        assertSame(failure, logged.getFirst());
+    }
+
     private void assertHelpPrinted() {
         assertEquals(HELP_TEXT + System.lineSeparator(), stdout.toString(StandardCharsets.UTF_8));
         assertEquals("", stderr.toString(StandardCharsets.UTF_8));
         assertTrue(logged.isEmpty());
+        assertEquals(1, progressRuns.size());
+        assertTrue(progressRuns.getFirst().steps.isEmpty());
+    }
+
+    private void assertMediaSucceeded(String summary, String... progressSteps) {
+        assertEquals(summary + System.lineSeparator(), stdout.toString(StandardCharsets.UTF_8));
+        assertEquals("", stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+        assertEquals(1, progressRuns.size());
+        assertEquals(List.of(progressSteps), progressRuns.getFirst().steps);
+    }
+
+    private void assertMediaUsageError(String message) {
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        assertEquals(message + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+        assertEquals(1, progressRuns.size());
+        assertTrue(progressRuns.getFirst().steps.isEmpty());
+    }
+
+    private void writeJpg(String name, int width, int height) throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        assertTrue(ImageIO.write(image, "jpg", tempDir.resolve(name).toFile()));
     }
 
     private Cli cli() {
@@ -177,7 +308,11 @@ class CliTest {
     private Cli cli(Consumer<Exception> logSink, Supplier<String> helpText) {
         return new Cli(new PrintStream(stdout, false, StandardCharsets.UTF_8),
                 new PrintStream(stderr, false, StandardCharsets.UTF_8),
-                logSink, RecordingProgress::new, passwordDatabase(), helpText);
+                logSink, () -> {
+                    RecordingProgress progress = new RecordingProgress();
+                    progressRuns.add(progress);
+                    return progress;
+                }, passwordDatabase(), helpText);
     }
 
     private Path passwordDatabase() {
