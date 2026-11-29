@@ -20,9 +20,12 @@ public final class ReadmeUsage {
     /** Rewrites the usage block of the project's README. */
     static final String UPDATE_COMMAND = "mvn -q test-compile exec:java@update-readme";
 
-    private static final String START =
+    /** The line above the usage block. */
+    static final String START =
             "<!-- usage:start (generated; do not edit by hand, run: " + UPDATE_COMMAND + ") -->";
-    private static final String END = "<!-- usage:end -->";
+
+    /** The line below the usage block. */
+    static final String END = "<!-- usage:end -->";
 
     /**
      * A README split around its usage block. The markers belong to the text
@@ -93,7 +96,7 @@ public final class ReadmeUsage {
      * @return what a lone {@code --help-markdown} writes to stdout, with
      *         every line break as {@code \n}
      */
-    private static String markdownHelp() {
+    static String markdownHelp() {
         ByteArrayOutputStream stdout = new ByteArrayOutputStream();
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         Cli cli = new Cli(new PrintStream(stdout, false, StandardCharsets.UTF_8),

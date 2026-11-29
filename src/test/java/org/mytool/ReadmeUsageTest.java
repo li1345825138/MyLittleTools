@@ -5,10 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -17,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mytool.ReadmeUsage.markdownHelp;
 
 class ReadmeUsageTest {
 
@@ -27,20 +25,20 @@ class ReadmeUsageTest {
 
             ## Usage
 
-            <!-- usage:start (generated; do not edit by hand, run: mvn -q test-compile exec:java@update-readme) -->
-            """;
+            %s
+            """.formatted(ReadmeUsage.START);
 
     private static final String STALE_BLOCK = """
             - `-gone <argument>`: A Tool that no longer exists.
             """;
 
     private static final String HANDWRITTEN_AFTER = """
-            <!-- usage:end -->
+            %s
 
             ## Notes
 
             - A handwritten note, with trailing spaces to keep:  \s
-            """;
+            """.formatted(ReadmeUsage.END);
 
     @TempDir
     private Path tempDir;
@@ -95,11 +93,9 @@ class ReadmeUsageTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "# A Project\n\nNo markers at all.\n",
-            "# A Project\n\n<!-- usage:end -->\nOnly an end marker.\n",
-            "# A Project\n\n<!-- usage:start (generated; do not edit by hand,"
-                    + " run: mvn -q test-compile exec:java@update-readme) -->\nNo end marker.\n",
-            "# A Project\n\n<!-- usage:end -->\n<!-- usage:start (generated; do not edit by hand,"
-                    + " run: mvn -q test-compile exec:java@update-readme) -->\nThe markers swapped.\n"})
+            "# A Project\n\n" + ReadmeUsage.END + "\nOnly an end marker.\n",
+            "# A Project\n\n" + ReadmeUsage.START + "\nNo end marker.\n",
+            "# A Project\n\n" + ReadmeUsage.END + "\n" + ReadmeUsage.START + "\nThe markers swapped.\n"})
     void aReadmeWithoutAUsageBlockIsRefusedAndLeftUntouched(String text) throws IOException {
         Path readme = readmeHolding(text);
 
@@ -111,22 +107,6 @@ class ReadmeUsageTest {
 
     private static String windowsLineBreaks(String text) {
         return text.replace("\n", "\r\n");
-    }
-
-    /**
-     * @return what a lone {@code --help-markdown} writes to stdout, with
-     *         every line break as {@code \n}
-     */
-    private static String markdownHelp() {
-        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
-        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
-        Cli cli = new Cli(new PrintStream(stdout, false, StandardCharsets.UTF_8),
-                new PrintStream(stderr, false, StandardCharsets.UTF_8),
-                failure -> {
-                }, RecordingProgress::new, Path.of("unused.sql"));
-
-        assertEquals(0, cli.run(new String[]{"--help-markdown"}), stderr.toString(StandardCharsets.UTF_8));
-        return stdout.toString(StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
     private Path readmeHolding(String text) throws IOException {
