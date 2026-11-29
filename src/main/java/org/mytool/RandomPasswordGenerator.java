@@ -16,11 +16,11 @@ final class RandomPasswordGenerator {
     private static final String SYMBOLS =
             "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz0123456789!#$@";
 
-    /** Where the help text says a password length starts. */
-    private static final int MIN_LENGTH = 8;
+    /** The shortest password this Tool generates. The Cli declares the same bound. */
+    static final int MIN_LENGTH = 8;
 
-    /** Where the help text says a password length ends. */
-    private static final int MAX_LENGTH = 1024;
+    /** The longest password this Tool generates. The Cli declares the same bound. */
+    static final int MAX_LENGTH = 1024;
 
     /**
      * How many times to regenerate when the store already holds the candidate.
@@ -38,25 +38,20 @@ final class RandomPasswordGenerator {
     }
 
     /**
-     * Keep a requested length inside the range the help text promises, so a
-     * zero or negative length cannot spin the generator forever.
-     *
-     * @param requested the length the user asked for
-     * @return the requested length clamped to 8..1024
-     */
-    static int clampLength(int requested) {
-        return Math.min(Math.max(requested, MIN_LENGTH), MAX_LENGTH);
-    }
-
-    /**
      * Generate a password and store it.
      *
-     * @param requestedLength how long the password should be
+     * @param length how long the password should be, from {@link #MIN_LENGTH}
+     *               to {@link #MAX_LENGTH} inclusive
      * @return a password the store had not seen before
+     * @throws IllegalArgumentException if the length is outside that range;
+     *                                  nothing is stored
      * @throws SQLException if the store cannot be written to
      */
-    String generate(int requestedLength) throws SQLException {
-        int length = clampLength(requestedLength);
+    String generate(int length) throws SQLException {
+        if (length < MIN_LENGTH || length > MAX_LENGTH) {
+            throw new IllegalArgumentException("Password length must be from " + MIN_LENGTH + " to "
+                    + MAX_LENGTH + " (inclusive), not " + length);
+        }
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             String candidate = randomString(length);
             if (store.storeIfAbsent(candidate)) {
