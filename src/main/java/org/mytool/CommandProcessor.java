@@ -11,9 +11,6 @@ import java.util.List;
  */
 record CommandProcessor(Option option, Progress progress) {
 
-    /** Where -randpass keeps the passwords it has generated before. */
-    private static final Path DEFAULT_DATABASE = Path.of("./database.sql");
-
     /**
      * Process the command send in
      *
@@ -21,25 +18,14 @@ record CommandProcessor(Option option, Progress progress) {
      */
     void process(String[] arguments) throws Exception {
         switch (option) {
-            case HASH_COMPARE -> compareHash(arguments);
             case WEBP_TO_JPG -> convertWebp(arguments);
             case JPGS_TO_PDF -> convertJpgsToPdf(arguments);
             case MERGE_PDFS -> mergePdfs(arguments);
             case MERGE_MULTI_JPGS -> mergeImages(arguments);
-            case RAND_PASS -> generatePassword(arguments);
-            case VIEW_SQL -> viewSqlite(arguments);
             // Guards against a new Option constant silently doing nothing:
             // a statement switch over an enum is not checked for exhaustiveness.
             default -> throw new IllegalStateException(option + " has no handler");
         }
-    }
-
-    private void compareHash(String[] arguments) throws Exception {
-        HashComparer.Comparison comparison =
-                new HashComparer().compare(Path.of(arguments[0]), Path.of(arguments[1]));
-        System.out.printf("FILE 1: %s  Hash: %s%n", arguments[0], comparison.file1Hash());
-        System.out.printf("FILE 2: %s  Hash: %s%n", arguments[1], comparison.file2Hash());
-        System.out.printf("Hash Result: %s%n", comparison.equal() ? "Hash Correct" : "File has been modify");
     }
 
     private void convertWebp(String[] arguments) throws Exception {
@@ -67,22 +53,6 @@ record CommandProcessor(Option option, Progress progress) {
                 result.imageCount(), result.output(), result.width(), result.height());
     }
 
-    private void generatePassword(String[] arguments) throws Exception {
-        int length = parseLength(arguments[0]);
-        try (PasswordStore store = PasswordStore.create(DEFAULT_DATABASE)) {
-            String password = new RandomPasswordGenerator(store).generate(length);
-            System.out.printf("Random Password: %s\n", password);
-        }
-    }
-
-    private void viewSqlite(String[] arguments) throws Exception {
-        try (PasswordStore store = PasswordStore.open(Path.of(arguments[0]))) {
-            List<String> passwords = store.all();
-            passwords.forEach(System.out::println);
-            System.out.printf("Total Records: %d%n", passwords.size());
-        }
-    }
-
     /**
      * @throws UsageException when the directory holds no files of that kind
      */
@@ -102,16 +72,5 @@ record CommandProcessor(Option option, Progress progress) {
             throw new UsageException("An output file name is required");
         }
         return Path.of(name);
-    }
-
-    /**
-     * @throws UsageException when the argument is not a number
-     */
-    private static int parseLength(String argument) {
-        try {
-            return Integer.parseInt(argument);
-        } catch (NumberFormatException e) {
-            throw new UsageException("Not a number: " + argument);
-        }
     }
 }

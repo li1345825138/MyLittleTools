@@ -6,7 +6,9 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Properties;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -20,19 +22,22 @@ final class Cli {
     private final PrintStream err;
     private final Consumer<Exception> logSink;
     private final Supplier<Progress> progress;
+    private final Path database;
     private final Supplier<String> helpText;
 
     Cli(PrintStream out, PrintStream err, Consumer<Exception> logSink,
-        Supplier<Progress> progress, Supplier<String> helpText) {
+        Supplier<Progress> progress, Path database, Supplier<String> helpText) {
         this.out = out;
         this.err = err;
         this.logSink = logSink;
         this.progress = progress;
+        this.database = database;
         this.helpText = helpText;
     }
 
     static Cli production() {
-        return new Cli(System.out, System.err, Cli::writeFailureLog, Progress::console, Cli::loadHelpText);
+        return new Cli(System.out, System.err, Cli::writeFailureLog, Progress::console,
+                Path.of("./database.sql"), Cli::loadHelpText);
     }
 
     int run(String[] args) {
@@ -66,13 +71,53 @@ final class Cli {
     }
 
     private int runTool(Option option, String[] arguments) throws Exception {
-        CommandProcessor processor = new CommandProcessor(option, progress.get());
+        Progress runProgress = progress.get();
         try {
-            processor.process(arguments);
+            switch (option) {
+                case HASH_COMPARE -> compareHash(arguments);
+                case RAND_PASS -> generatePassword(arguments);
+                case VIEW_SQL -> viewSqlite(arguments);
+                default -> new CommandProcessor(option, runProgress).process(arguments);
+            }
             return 0;
         } catch (UsageException e) {
             err.println(e.getMessage());
             return 2;
+        }
+    }
+
+    private void compareHash(String[] arguments) throws IOException {
+        HashComparer.Comparison comparison =
+                new HashComparer().compare(Path.of(arguments[0]), Path.of(arguments[1]));
+        out.printf("FILE 1: %s  Hash: %s%n", arguments[0], comparison.file1Hash());
+        out.printf("FILE 2: %s  Hash: %s%n", arguments[1], comparison.file2Hash());
+        out.printf("Hash Result: %s%n", comparison.equal() ? "Hash Correct" : "File has been modify");
+    }
+
+    private void generatePassword(String[] arguments) throws Exception {
+        int length = parseLength(arguments[0]);
+        try (PasswordStore store = PasswordStore.create(database)) {
+            String password = new RandomPasswordGenerator(store).generate(length);
+            out.printf("Random Password: %s\n", password);
+        }
+    }
+
+    private void viewSqlite(String[] arguments) throws Exception {
+        try (PasswordStore store = PasswordStore.open(Path.of(arguments[0]))) {
+            List<String> passwords = store.all();
+            passwords.forEach(out::println);
+            out.printf("Total Records: %d%n", passwords.size());
+        }
+    }
+
+    /**
+     * @throws UsageException when the argument is not a number
+     */
+    private static int parseLength(String argument) {
+        try {
+            return Integer.parseInt(argument);
+        } catch (NumberFormatException e) {
+            throw new UsageException("Not a number: " + argument);
         }
     }
 

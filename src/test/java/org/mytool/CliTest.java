@@ -53,13 +53,63 @@ class CliTest {
         assertHelpPrinted();
     }
 
-    @Test
-    void differentFilesStillReturnSuccessWithExtraArguments() throws IOException {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void hashPrintsBothDigestsAndTheVerdictAndReturnsSuccess(boolean equal) throws IOException {
         Path first = Files.writeString(tempDir.resolve("first.txt"), "first");
-        Path second = Files.writeString(tempDir.resolve("second.txt"), "second");
+        Path second = Files.writeString(tempDir.resolve("second.txt"), equal ? "first" : "second");
+        String firstHash = "A7937B64B8CAA58F03721BB6BACF5C78CB235FEBE0E70B1B84CD99541461A08E";
+        String secondHash = equal ? firstHash : "16367AACB67A4A017C8DA8AB95682CCB390863780F7114DDA0A0E0C55644C7C4";
+        String verdict = equal ? "Hash Correct" : "File has been modify";
 
         assertEquals(0, cli().run(new String[]{"-hash", first.toString(), second.toString(), "ignored"}));
+        assertEquals("FILE 1: %s  Hash: %s%nFILE 2: %s  Hash: %s%nHash Result: %s%n"
+                        .formatted(first, firstHash, second, secondHash, verdict),
+                stdout.toString(StandardCharsets.UTF_8));
         assertEquals("", stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+    }
+
+    @Test
+    void viewSqlPrintsEveryRecordAndTheTotalFromTheGivenDatabase() throws Exception {
+        Path database = tempDir.resolve("records.sql");
+        try (PasswordStore store = PasswordStore.create(database)) {
+            store.storeIfAbsent("first-password");
+            store.storeIfAbsent("second-password");
+        }
+
+        assertEquals(0, cli().run(new String[]{"-viewsql", database.toString()}));
+        assertEquals("first-password%nsecond-password%nTotal Records: 2%n".formatted(),
+                stdout.toString(StandardCharsets.UTF_8));
+        assertEquals("", stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+    }
+
+    @Test
+    void randpassPrintsTheGeneratedPasswordAndStoresItInTheConfiguredDatabase() {
+        Cli cli = cli();
+
+        assertEquals(0, cli.run(new String[]{"-randpass", "12"}));
+        List<String> lines = stdout.toString(StandardCharsets.UTF_8).lines().toList();
+        assertEquals(1, lines.size());
+        String prefix = "Random Password: ";
+        String line = lines.getFirst();
+        assertTrue(line.startsWith(prefix), line);
+        String password = line.substring(prefix.length());
+        assertEquals(12, password.length());
+
+        stdout.reset();
+        assertEquals(0, cli.run(new String[]{"-viewsql", passwordDatabase().toString()}));
+        assertEquals("%s%nTotal Records: 1%n".formatted(password), stdout.toString(StandardCharsets.UTF_8));
+        assertEquals("", stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+    }
+
+    @Test
+    void nonNumericPasswordLengthIsAUsageError() {
+        assertEquals(2, cli().run(new String[]{"-randpass", "abc"}));
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        assertEquals("Not a number: abc" + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
         assertTrue(logged.isEmpty());
     }
 
@@ -127,6 +177,10 @@ class CliTest {
     private Cli cli(Consumer<Exception> logSink, Supplier<String> helpText) {
         return new Cli(new PrintStream(stdout, false, StandardCharsets.UTF_8),
                 new PrintStream(stderr, false, StandardCharsets.UTF_8),
-                logSink, RecordingProgress::new, helpText);
+                logSink, RecordingProgress::new, passwordDatabase(), helpText);
+    }
+
+    private Path passwordDatabase() {
+        return tempDir.resolve("passwords.sql");
     }
 }
