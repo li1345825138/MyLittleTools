@@ -14,6 +14,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -248,16 +249,51 @@ class CliTest {
     }
 
     @Test
-    void logSinkFailurePreservesTheOriginalError() {
+    void missingHelpTextIsAnInternalFailure() {
+        Cli cli = cli(logged::add, () -> null);
+
+        assertEquals(1, cli.run(new String[]{"-h"}));
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        assertEquals("Missing HELP_MESSAGE" + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
+        assertEquals(1, logged.size());
+        assertEquals("Missing HELP_MESSAGE", logged.getFirst().getMessage());
+    }
+
+    @Test
+    void failedHelpWriteOverridesTheUsageExitCode() {
+        OutputStream failingOutput = new OutputStream() {
+            @Override
+            public void write(int value) throws IOException {
+                throw new IOException("stdout is unavailable");
+            }
+        };
+        Cli cli = new Cli(new PrintStream(failingOutput, false, StandardCharsets.UTF_8),
+                new PrintStream(stderr, false, StandardCharsets.UTF_8), logged::add,
+                RecordingProgress::new, passwordDatabase(), () -> HELP_TEXT);
+
+        assertEquals(1, cli.run(new String[]{"-unknown"}));
+        assertEquals("Could not write help to stdout" + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
+        assertEquals(1, logged.size());
+        assertEquals("Could not write help to stdout", logged.getFirst().getMessage());
+    }
+
+    @ParameterizedTest(name = "sink throws AssertionError: {0}")
+    @ValueSource(booleans = {false, true})
+    void logSinkFailurePreservesTheOriginalError(boolean assertionError) {
         Path missing = tempDir.resolve("missing.txt");
         Cli cli = cli(failure -> {
             logged.add(failure);
+            if (assertionError) {
+                throw new AssertionError("Log could not be written");
+            }
             throw new IllegalStateException("Log could not be written");
         }, () -> HELP_TEXT);
 
         assertEquals(1, cli.run(new String[]{"-hash", missing.toString(), missing.toString()}));
         assertEquals(missing + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
         assertEquals(1, logged.size());
+        NoSuchFileException failure = assertInstanceOf(NoSuchFileException.class, logged.getFirst());
+        assertEquals(missing.toString(), failure.getFile());
     }
 
     private void assertHelpSourceFailure(String[] args, RuntimeException failure) {

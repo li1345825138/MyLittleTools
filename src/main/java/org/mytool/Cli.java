@@ -18,6 +18,11 @@ import java.util.function.Supplier;
  */
 final class Cli {
 
+    private static final int SUCCESS = 0;
+    private static final int INTERNAL_FAILURE = 1;
+    private static final int USAGE_ERROR = 2;
+    private static final String HELP_RESOURCE_ERROR_PREFIX = "Can't Read message properties file from resource stream: ";
+
     private final PrintStream out;
     private final PrintStream err;
     private final Consumer<Exception> logSink;
@@ -44,12 +49,14 @@ final class Cli {
         try {
             Progress runProgress = progressFactory.get();
             if (args.length == 0) {
-                return printHelp(0);
+                printHelp();
+                return SUCCESS;
             }
 
             Option option = Option.resolve(args[0]).orElse(null);
             if (option == null || args.length - 1 < option.argCount()) {
-                return printHelp(2);
+                printHelp();
+                return USAGE_ERROR;
             }
 
             return dispatch(option, Arrays.copyOfRange(args, 1, args.length), runProgress);
@@ -61,9 +68,7 @@ final class Cli {
     private int dispatch(Option option, String[] arguments, Progress runProgress) throws Exception {
         try {
             switch (option) {
-                case HELP_MSG -> {
-                    return printHelp(0);
-                }
+                case HELP_MSG -> printHelp();
                 case HASH_COMPARE -> compareHash(arguments);
                 case RAND_PASS -> generatePassword(arguments);
                 case VIEW_SQL -> viewSqlite(arguments);
@@ -73,10 +78,13 @@ final class Cli {
                 case MERGE_MULTI_JPGS -> mergeImages(arguments, runProgress);
                 default -> throw new IllegalStateException(option + " has no handler");
             }
-            return 0;
+            return SUCCESS;
         } catch (UsageException e) {
+            if (option == Option.HELP_MSG) {
+                throw e;
+            }
             err.println(e.getMessage());
-            return 2;
+            return USAGE_ERROR;
         }
     }
 
@@ -161,23 +169,25 @@ final class Cli {
         }
     }
 
-    private int printHelp(int exitCodeOnSuccess) {
-        try {
-            out.println(helpText.get());
-            return exitCodeOnSuccess;
-        } catch (Exception e) {
-            return reportInternalFailure(e);
+    private void printHelp() throws IOException {
+        String message = helpText.get();
+        if (message == null) {
+            throw new IllegalStateException("Missing HELP_MESSAGE");
+        }
+        out.println(message);
+        if (out.checkError()) {
+            throw new IOException("Could not write help to stdout");
         }
     }
 
     private int reportInternalFailure(Exception failure) {
         try {
             logSink.accept(failure);
-        } catch (RuntimeException ignored) {
+        } catch (Throwable ignored) {
             // Preserve the original failure even when the log cannot be written.
         }
         err.println(failure.getLocalizedMessage());
-        return 1;
+        return INTERNAL_FAILURE;
     }
 
     private static String loadHelpText() {
@@ -189,8 +199,9 @@ final class Cli {
             properties.load(input);
             return properties.getProperty("HELP_MESSAGE");
         } catch (IOException e) {
-            throw new UncheckedIOException("Can't Read message properties file from resource stream: "
-                    + e.getMessage(), e);
+            throw new UncheckedIOException(HELP_RESOURCE_ERROR_PREFIX + e.getMessage(), e);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(HELP_RESOURCE_ERROR_PREFIX + e.getMessage(), e);
         }
     }
 
