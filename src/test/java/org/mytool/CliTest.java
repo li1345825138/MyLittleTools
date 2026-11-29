@@ -4,6 +4,8 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -24,16 +26,33 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CliTest {
 
-    private static final String HELP_TEXT = "Usage: MyLittleTools option";
+    private static final String HELP_TEXT = String.join(System.lineSeparator(),
+            "Usage: java -jar MyLittleTools option [argument1] [argument2] ...",
+            "Options and Arguments:",
+            "  -hash <file1> <file2>",
+            "      Compare two files by hash.",
+            "  -w <imageFolderPath>",
+            "      Convert WEBP images into JPG format.",
+            "  -p <imageDirectory> <finalSaveName.pdf>",
+            "      Combine multiple JPG images into a single PDF file.",
+            "  -m <pdfDirectory> <finalSaveName.pdf>",
+            "      Merge a list of PDF files into a single PDF.",
+            "  -mi <jpgDirectory> <finalSaveName.jpg>",
+            "      merge multiple images into single jpg format image (jpg format only)",
+            "  -randpass <length>",
+            "      Generate a password with a specific length.",
+            "  -viewsql <databasePath>",
+            "      View all stored passwords in the database.",
+            "  -h",
+            "      Print this help message.");
 
     private final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
     private final ByteArrayOutputStream stderr = new ByteArrayOutputStream();
@@ -55,11 +74,35 @@ class CliTest {
         assertHelpPrinted();
     }
 
+    @Test
+    void aHelpRequestWithExtraArgumentsIsAUsageError() {
+        assertEquals(2, cli().run(new String[]{"-h", "ignored"}));
+        assertUsageErrorWithHelp("-h expects 0 argument(s) but got 1");
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"-unknown", "-hash"})
-    void unknownOptionOrTooFewArgumentsPrintsHelpAndReturnsUsageError(String option) {
-        assertEquals(2, cli().run(new String[]{option}));
-        assertHelpPrinted();
+    @ValueSource(strings = {"-unknown", "-HASH", "-Mi", "hash", "-H", "-extractImages"})
+    void anUnknownOptionIsNamedOnStderrAndAnsweredWithHelp(String name) {
+        assertEquals(2, cli().run(new String[]{name, "first.txt", "second.txt"}));
+        assertUsageErrorWithHelp("Unknown option: " + name);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-hash, 2", "-w, 1", "-p, 2", "-m, 2", "-mi, 2", "-randpass, 1", "-viewsql, 1"})
+    void aToolGivenOneArgumentTooManyIsNotRun(String option, int expected) throws Exception {
+        List<String> arguments = new ArrayList<>(runnableArguments(option));
+        arguments.add("extra");
+
+        assertRejectedForItsArgumentCount(option, arguments, expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-hash, 2", "-w, 1", "-p, 2", "-m, 2", "-mi, 2", "-randpass, 1", "-viewsql, 1"})
+    void aToolGivenOneArgumentTooFewIsNotRun(String option, int expected) throws Exception {
+        List<String> arguments = new ArrayList<>(runnableArguments(option));
+        arguments.removeLast();
+
+        assertRejectedForItsArgumentCount(option, arguments, expected);
     }
 
     @ParameterizedTest
@@ -71,11 +114,58 @@ class CliTest {
         String secondHash = equal ? firstHash : "16367AACB67A4A017C8DA8AB95682CCB390863780F7114DDA0A0E0C55644C7C4";
         String verdict = equal ? "Hash Correct" : "File has been modify";
 
-        assertEquals(0, cli().run(new String[]{"-hash", first.toString(), second.toString(), "ignored"}));
+        assertEquals(0, cli().run(new String[]{"-hash", first.toString(), second.toString()}));
         assertEquals("FILE 1: %s  Hash: %s%nFILE 2: %s  Hash: %s%nHash Result: %s%n"
                         .formatted(first, firstHash, second, secondHash, verdict),
                 stdout.toString(StandardCharsets.UTF_8));
         assertEquals("", stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+    }
+
+    @Test
+    void hashAcceptsPathsWithSpacesAndAnySuffix() throws IOException {
+        Path first = Files.writeString(tempDir.resolve("no suffix"), "first");
+        Path second = Files.writeString(tempDir.resolve(" leading space.unknown"), "first");
+
+        assertEquals(0, cli().run(new String[]{"-hash", first.toString(), second.toString()}));
+        assertHashesMatch(first.toString(), second.toString());
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows has no file names that end in a space")
+    void hashUsesAPathExactlyAsTypedWithoutTrimmingIt() throws IOException {
+        String padded = tempDir.resolve("padded ").toString();
+        Files.writeString(Path.of(padded), "first");
+
+        assertEquals(0, cli().run(new String[]{"-hash", padded, padded}));
+        assertHashesMatch(padded, padded);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1, file1", "2, file2"})
+    void anEmptyHashPathIsAUsageErrorNamingItsParameter(int position, String parameter) throws IOException {
+        String existing = Files.writeString(tempDir.resolve("existing.txt"), "content").toString();
+        String[] args = {"-hash", existing, existing};
+        args[position] = "";
+
+        assertEquals(2, cli().run(args));
+        assertInvalidArgument("Invalid " + parameter + ": path must not be empty");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1, file1", "2, file2"})
+    void aHashPathWithIllegalSyntaxIsAUsageErrorNamingItsParameter(int position, String parameter)
+            throws IOException {
+        String existing = Files.writeString(tempDir.resolve("existing.txt"), "content").toString();
+        String[] args = {"-hash", existing, existing};
+        // No platform accepts a NUL character in a path.
+        args[position] = "illegal\0path";
+
+        assertEquals(2, cli().run(args));
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        String diagnostic = stderr.toString(StandardCharsets.UTF_8);
+        // The reason is the platform's own, so only its presence is checked.
+        assertTrue(diagnostic.matches("Invalid " + parameter + ": \\S.*\\R"), diagnostic);
         assertTrue(logged.isEmpty());
     }
 
@@ -124,9 +214,7 @@ class CliTest {
 
     @Test
     void webpConversionWritesAJpgBesideItsSource() throws IOException {
-        // A 1×1 lossy WEBP image.
-        byte[] webp = Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA");
-        Files.write(tempDir.resolve("pixel.webp"), webp);
+        writeWebp("pixel.webp");
 
         assertEquals(0, cli().run(new String[]{"-w", tempDir.toString()}));
         assertMediaSucceeded("Converted 1 WEBP file(s) to JPG", "reading pixel.webp", "writing pixel.jpg", "done");
@@ -151,12 +239,8 @@ class CliTest {
 
     @Test
     void mergePdfsWritesTheCombinedDocument() throws IOException {
-        for (String name : List.of("01.pdf", "02.pdf")) {
-            try (PDDocument document = new PDDocument()) {
-                document.addPage(new PDPage());
-                document.save(tempDir.resolve(name).toFile());
-            }
-        }
+        writePdf("01.pdf");
+        writePdf("02.pdf");
         Path output = tempDir.resolve("out.pdf");
 
         assertEquals(0, cli().run(new String[]{"-m", tempDir.toString(), output.toString()}));
@@ -202,8 +286,12 @@ class CliTest {
     @CsvSource({"-w, .webp", "-p, .jpg", "-m, .pdf", "-mi, .jpg"})
     void anEmptyDirectoryIsAUsageErrorForEveryMediaTool(String option, String extension) {
         Path output = tempDir.resolve("out");
+        // -w names its own outputs, so it takes the directory alone.
+        String[] args = option.equals("-w")
+                ? new String[]{option, tempDir.toString()}
+                : new String[]{option, tempDir.toString(), output.toString()};
 
-        assertEquals(2, cli().run(new String[]{option, tempDir.toString(), output.toString()}));
+        assertEquals(2, cli().run(args));
         assertMediaUsageError("No " + extension + " files in " + tempDir);
     }
 
@@ -237,44 +325,34 @@ class CliTest {
 
     @ParameterizedTest
     @NullSource
-    @ValueSource(strings = {"-h", "-unknown", "-hash"})
-    void helpSourceFailureOverridesTheExpectedExitCode(String option) {
-        String[] args = option == null ? new String[0] : new String[]{option};
-        assertHelpSourceFailure(args, new IllegalStateException("Help could not be loaded"));
+    @ValueSource(strings = {"-h"})
+    void aFailedHelpWriteIsAnInternalFailure(String name) {
+        String[] args = name == null ? new String[0] : new String[]{name};
+
+        assertEquals(1, cliWithUnwritableStdout(logged::add).run(args));
+        assertHelpWriteFailed("");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "-unknown    | Unknown option: -unknown",
+            "-hash       | -hash expects 2 argument(s) but got 0",
+            "-w dir more | -w expects 1 argument(s) but got 2",
+            "-h extra    | -h expects 0 argument(s) but got 1"})
+    void aFailedHelpWriteOverridesTheUsageExitCode(String commandLine, String diagnostic) {
+        assertEquals(1, cliWithUnwritableStdout(logged::add).run(commandLine.split(" ")));
+        assertHelpWriteFailed(diagnostic + System.lineSeparator());
     }
 
     @Test
-    void helpSourceUsageExceptionIsAnInternalFailure() {
-        assertHelpSourceFailure(new String[]{"-h"}, new UsageException("Help could not be loaded"));
-    }
-
-    @Test
-    void missingHelpTextIsAnInternalFailure() {
-        Cli cli = cli(logged::add, () -> null);
-
-        assertEquals(1, cli.run(new String[]{"-h"}));
-        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
-        assertEquals("Missing HELP_MESSAGE" + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
-        assertEquals(1, logged.size());
-        assertEquals("Missing HELP_MESSAGE", logged.getFirst().getMessage());
-    }
-
-    @Test
-    void failedHelpWriteOverridesTheUsageExitCode() {
-        OutputStream failingOutput = new OutputStream() {
-            @Override
-            public void write(int value) throws IOException {
-                throw new IOException("stdout is unavailable");
-            }
-        };
-        Cli cli = new Cli(new PrintStream(failingOutput, false, StandardCharsets.UTF_8),
-                new PrintStream(stderr, false, StandardCharsets.UTF_8), logged::add,
-                RecordingProgress::new, passwordDatabase(), () -> HELP_TEXT);
+    void logSinkFailurePreservesAFailedHelpWrite() {
+        Cli cli = cliWithUnwritableStdout(failure -> {
+            logged.add(failure);
+            throw new IllegalStateException("Log could not be written");
+        });
 
         assertEquals(1, cli.run(new String[]{"-unknown"}));
-        assertEquals("Could not write help to stdout" + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
-        assertEquals(1, logged.size());
-        assertEquals("Could not write help to stdout", logged.getFirst().getMessage());
+        assertHelpWriteFailed("Unknown option: -unknown" + System.lineSeparator());
     }
 
     @ParameterizedTest(name = "sink throws AssertionError: {0}")
@@ -287,7 +365,7 @@ class CliTest {
                 throw new AssertionError("Log could not be written");
             }
             throw new IllegalStateException("Log could not be written");
-        }, () -> HELP_TEXT);
+        });
 
         assertEquals(1, cli.run(new String[]{"-hash", missing.toString(), missing.toString()}));
         assertEquals(missing + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
@@ -296,16 +374,15 @@ class CliTest {
         assertEquals(missing.toString(), failure.getFile());
     }
 
-    private void assertHelpSourceFailure(String[] args, RuntimeException failure) {
-        Cli cli = cli(logged::add, () -> {
-            throw failure;
-        });
-
-        assertEquals(1, cli.run(args));
-        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
-        assertEquals(failure.getMessage() + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
+    /**
+     * @param earlierStderr what the Cli had already written to stderr before
+     *                      it tried to print help
+     */
+    private void assertHelpWriteFailed(String earlierStderr) {
+        assertEquals(earlierStderr + "Could not write help to stdout" + System.lineSeparator(),
+                stderr.toString(StandardCharsets.UTF_8));
         assertEquals(1, logged.size());
-        assertSame(failure, logged.getFirst());
+        assertEquals("Could not write help to stdout", logged.getFirst().getMessage());
     }
 
     private void assertHelpPrinted() {
@@ -314,6 +391,89 @@ class CliTest {
         assertTrue(logged.isEmpty());
         assertEquals(1, progressRuns.size());
         assertTrue(progressRuns.getFirst().steps.isEmpty());
+    }
+
+    private void assertRejectedForItsArgumentCount(String option, List<String> arguments, int expected)
+            throws IOException {
+        List<String> filesBefore = fileNames();
+        String[] args = Stream.concat(Stream.of(option), arguments.stream()).toArray(String[]::new);
+
+        assertEquals(2, cli().run(args));
+        assertUsageErrorWithHelp("%s expects %d argument(s) but got %d".formatted(option, expected, arguments.size()));
+        assertEquals(filesBefore, fileNames(), "the Tool must not have run");
+    }
+
+    /**
+     * Puts the inputs a Tool needs in place and returns the arguments that
+     * would let it run to success.
+     */
+    private List<String> runnableArguments(String option) throws Exception {
+        switch (option) {
+            case "-hash" -> {
+                Path first = Files.writeString(tempDir.resolve("first.txt"), "first");
+                Path second = Files.writeString(tempDir.resolve("second.txt"), "second");
+                return List.of(first.toString(), second.toString());
+            }
+            case "-w" -> {
+                writeWebp("pixel.webp");
+                return List.of(tempDir.toString());
+            }
+            case "-p" -> {
+                writeJpg("01.jpg", 10, 10);
+                return List.of(tempDir.toString(), tempDir.resolve("out.pdf").toString());
+            }
+            case "-m" -> {
+                writePdf("01.pdf");
+                return List.of(tempDir.toString(), tempDir.resolve("out.pdf").toString());
+            }
+            case "-mi" -> {
+                writeJpg("01.jpg", 10, 10);
+                return List.of(tempDir.toString(), tempDir.resolve("out.jpg").toString());
+            }
+            case "-randpass" -> {
+                return List.of("12");
+            }
+            case "-viewsql" -> {
+                Path database = tempDir.resolve("records.sql");
+                try (PasswordStore store = PasswordStore.create(database)) {
+                    store.storeIfAbsent("first-password");
+                }
+                return List.of(database.toString());
+            }
+            default -> throw new IllegalArgumentException(option);
+        }
+    }
+
+    private List<String> fileNames() throws IOException {
+        try (Stream<Path> files = Files.list(tempDir)) {
+            return files.map(file -> file.getFileName().toString()).sorted().toList();
+        }
+    }
+
+    private void assertUsageErrorWithHelp(String diagnostic) {
+        assertEquals(HELP_TEXT + System.lineSeparator(), stdout.toString(StandardCharsets.UTF_8));
+        assertEquals(diagnostic + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+        assertEquals(1, progressRuns.size());
+        assertTrue(progressRuns.getFirst().steps.isEmpty());
+    }
+
+    /**
+     * Expects the report for two files that both hold the text {@code first}.
+     */
+    private void assertHashesMatch(String file1, String file2) {
+        String hash = "A7937B64B8CAA58F03721BB6BACF5C78CB235FEBE0E70B1B84CD99541461A08E";
+        assertEquals("FILE 1: %s  Hash: %s%nFILE 2: %s  Hash: %s%nHash Result: Hash Correct%n"
+                        .formatted(file1, hash, file2, hash),
+                stdout.toString(StandardCharsets.UTF_8));
+        assertEquals("", stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+    }
+
+    private void assertInvalidArgument(String diagnostic) {
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        assertEquals(diagnostic + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
     }
 
     private void assertMediaSucceeded(String summary, String... progressSteps) {
@@ -337,18 +497,43 @@ class CliTest {
         assertTrue(ImageIO.write(image, "jpg", tempDir.resolve(name).toFile()));
     }
 
-    private Cli cli() {
-        return cli(logged::add, () -> HELP_TEXT);
+    private void writeWebp(String name) throws IOException {
+        // A 1×1 lossy WEBP image.
+        byte[] webp = Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA");
+        Files.write(tempDir.resolve(name), webp);
     }
 
-    private Cli cli(Consumer<Exception> logSink, Supplier<String> helpText) {
+    private void writePdf(String name) throws IOException {
+        try (PDDocument document = new PDDocument()) {
+            document.addPage(new PDPage());
+            document.save(tempDir.resolve(name).toFile());
+        }
+    }
+
+    private Cli cli() {
+        return cli(logged::add);
+    }
+
+    private Cli cli(Consumer<Exception> logSink) {
         return new Cli(new PrintStream(stdout, false, StandardCharsets.UTF_8),
                 new PrintStream(stderr, false, StandardCharsets.UTF_8),
                 logSink, () -> {
                     RecordingProgress progress = new RecordingProgress();
                     progressRuns.add(progress);
                     return progress;
-                }, passwordDatabase(), helpText);
+                }, passwordDatabase());
+    }
+
+    private Cli cliWithUnwritableStdout(Consumer<Exception> logSink) {
+        OutputStream unwritable = new OutputStream() {
+            @Override
+            public void write(int value) throws IOException {
+                throw new IOException("stdout is unavailable");
+            }
+        };
+        return new Cli(new PrintStream(unwritable, false, StandardCharsets.UTF_8),
+                new PrintStream(stderr, false, StandardCharsets.UTF_8),
+                logSink, RecordingProgress::new, passwordDatabase());
     }
 
     private Path passwordDatabase() {

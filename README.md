@@ -93,7 +93,7 @@ java -jar MyLittleTools-jar-with-dependencies.jar -h
 
 - `0` — success, including a help request (`-h`, or no arguments at all)
 - `1` — internal failure, such as an unreadable file
-- `2` — usage error: an unknown option, too few arguments, a directory with no matching files, or a blank output name
+- `2` — usage error: an unknown option, the wrong number of arguments, an invalid argument value, a directory with no matching files, or a blank output name
 
 Recorded in `docs/adr/0001-cli-exit-codes.md`.
 

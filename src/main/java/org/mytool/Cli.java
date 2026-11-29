@@ -2,14 +2,13 @@ package org.mytool;
 
 import java.io.FileWriter;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Properties;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -21,28 +20,27 @@ final class Cli {
     private static final int SUCCESS = 0;
     private static final int INTERNAL_FAILURE = 1;
     private static final int USAGE_ERROR = 2;
-    private static final String HELP_RESOURCE_ERROR_PREFIX = "Can't Read message properties file from resource stream: ";
 
     private final PrintStream out;
     private final PrintStream err;
     private final Consumer<Exception> logSink;
     private final Supplier<Progress> progressFactory;
     private final Path database;
-    private final Supplier<String> helpText;
+    private final List<ToolDeclaration> tools;
 
     Cli(PrintStream out, PrintStream err, Consumer<Exception> logSink,
-        Supplier<Progress> progressFactory, Path database, Supplier<String> helpText) {
+        Supplier<Progress> progressFactory, Path database) {
         this.out = out;
         this.err = err;
         this.logSink = logSink;
         this.progressFactory = progressFactory;
         this.database = database;
-        this.helpText = helpText;
+        this.tools = declareTools();
     }
 
     static Cli production() {
         return new Cli(System.out, System.err, Cli::writeFailureLog, Progress::console,
-                Path.of("./database.sql"), Cli::loadHelpText);
+                Path.of("./database.sql"));
     }
 
     int run(String[] args) {
@@ -53,46 +51,86 @@ final class Cli {
                 return SUCCESS;
             }
 
-            Option option = Option.resolve(args[0]).orElse(null);
-            if (option == null || args.length - 1 < option.argCount()) {
+            String name = args[0];
+            List<String> arguments = Arrays.asList(args).subList(1, args.length);
+            if (HelpRequest.named(name).isPresent()) {
+                if (!arguments.isEmpty()) {
+                    return rejectWithHelp(wrongArgumentCount(name, 0, arguments.size()));
+                }
                 printHelp();
-                return USAGE_ERROR;
+                return SUCCESS;
             }
 
-            return dispatch(option, Arrays.copyOfRange(args, 1, args.length), runProgress);
+            // Option names match exactly, so they stay case-sensitive.
+            Optional<ToolDeclaration> selected = tools.stream()
+                    .filter(tool -> tool.option().equals(name))
+                    .findFirst();
+            if (selected.isEmpty()) {
+                return rejectWithHelp("Unknown option: " + name);
+            }
+            ToolDeclaration tool = selected.get();
+            int expected = tool.parameters().size();
+            if (arguments.size() != expected) {
+                return rejectWithHelp(wrongArgumentCount(name, expected, arguments.size()));
+            }
+            return execute(tool, arguments, runProgress);
         } catch (Exception e) {
             return reportInternalFailure(e);
         }
     }
 
-    private int dispatch(Option option, String[] arguments, Progress runProgress) throws Exception {
+    /**
+     * One declaration per Tool, in the order help lists them.
+     */
+    private List<ToolDeclaration> declareTools() {
+        return List.of(
+                ToolDeclaration.of("-hash", "Compare two files by hash.",
+                        Parameter.path("file1"), Parameter.path("file2"),
+                        HashRequest::new, (request, progress) -> compareHash(request)),
+                // Transitional: the Tools below still take their arguments as unchecked
+                // text. Each is due a typed Tool Request, declared the way -hash is.
+                ToolDeclaration.of("-w", "Convert WEBP images into JPG format.",
+                        Parameter.unchecked("imageFolderPath"),
+                        Cli::uncheckedArguments, this::convertWebp),
+                ToolDeclaration.of("-p", "Combine multiple JPG images into a single PDF file.",
+                        Parameter.unchecked("imageDirectory"), Parameter.unchecked("finalSaveName.pdf"),
+                        Cli::uncheckedArguments, this::convertJpgsToPdf),
+                ToolDeclaration.of("-m", "Merge a list of PDF files into a single PDF.",
+                        Parameter.unchecked("pdfDirectory"), Parameter.unchecked("finalSaveName.pdf"),
+                        Cli::uncheckedArguments, this::mergePdfs),
+                ToolDeclaration.of("-mi", "merge multiple images into single jpg format image (jpg format only)",
+                        Parameter.unchecked("jpgDirectory"), Parameter.unchecked("finalSaveName.jpg"),
+                        Cli::uncheckedArguments, this::mergeImages),
+                ToolDeclaration.of("-randpass", "Generate a password with a specific length.",
+                        Parameter.unchecked("length"),
+                        Cli::uncheckedArguments, (arguments, progress) -> generatePassword(arguments)),
+                ToolDeclaration.of("-viewsql", "View all stored passwords in the database.",
+                        Parameter.unchecked("databasePath"),
+                        Cli::uncheckedArguments, (arguments, progress) -> viewSqlite(arguments)));
+    }
+
+    /**
+     * Transitional Tool Request: the arguments as typed, for the Tools that
+     * still read them by position. Goes away with {@link Parameter#unchecked}.
+     */
+    private static String[] uncheckedArguments(String... arguments) {
+        return arguments;
+    }
+
+    private int execute(ToolDeclaration tool, List<String> arguments, Progress runProgress) throws Exception {
         try {
-            switch (option) {
-                case HELP_MSG -> printHelp();
-                case HASH_COMPARE -> compareHash(arguments);
-                case RAND_PASS -> generatePassword(arguments);
-                case VIEW_SQL -> viewSqlite(arguments);
-                case WEBP_TO_JPG -> convertWebp(arguments, runProgress);
-                case JPGS_TO_PDF -> convertJpgsToPdf(arguments, runProgress);
-                case MERGE_PDFS -> mergePdfs(arguments, runProgress);
-                case MERGE_MULTI_JPGS -> mergeImages(arguments, runProgress);
-                default -> throw new IllegalStateException(option + " has no handler");
-            }
+            tool.bind(arguments).execute(runProgress);
             return SUCCESS;
         } catch (UsageException e) {
-            if (option == Option.HELP_MSG) {
-                throw e;
-            }
             err.println(e.getMessage());
             return USAGE_ERROR;
         }
     }
 
-    private void compareHash(String[] arguments) throws IOException {
-        HashComparer.Comparison comparison =
-                new HashComparer().compare(Path.of(arguments[0]), Path.of(arguments[1]));
-        out.printf("FILE 1: %s  Hash: %s%n", arguments[0], comparison.file1Hash());
-        out.printf("FILE 2: %s  Hash: %s%n", arguments[1], comparison.file2Hash());
+    private void compareHash(HashRequest request) throws IOException {
+        HashComparer.Comparison comparison = new HashComparer().compare(request.file1(), request.file2());
+        out.printf("FILE 1: %s  Hash: %s%n", request.file1(), comparison.file1Hash());
+        out.printf("FILE 2: %s  Hash: %s%n", request.file2(), comparison.file2Hash());
         out.printf("Hash Result: %s%n", comparison.equal() ? "Hash Correct" : "File has been modify");
     }
 
@@ -169,12 +207,22 @@ final class Cli {
         }
     }
 
+    /**
+     * Answers an invocation the Cli cannot route: the diagnostic goes to
+     * stderr and the full help to stdout.
+     */
+    private int rejectWithHelp(String diagnostic) throws IOException {
+        err.println(diagnostic);
+        printHelp();
+        return USAGE_ERROR;
+    }
+
+    private static String wrongArgumentCount(String name, int expected, int actual) {
+        return "%s expects %d argument(s) but got %d".formatted(name, expected, actual);
+    }
+
     private void printHelp() throws IOException {
-        String message = helpText.get();
-        if (message == null) {
-            throw new IllegalStateException("Missing HELP_MESSAGE");
-        }
-        out.println(message);
+        out.println(Help.plainText(tools));
         if (out.checkError()) {
             throw new IOException("Could not write help to stdout");
         }
@@ -188,21 +236,6 @@ final class Cli {
         }
         err.println(failure.getLocalizedMessage());
         return INTERNAL_FAILURE;
-    }
-
-    private static String loadHelpText() {
-        Properties properties = new Properties();
-        try (InputStream input = Cli.class.getResourceAsStream("/message.properties")) {
-            if (input == null) {
-                throw new IOException("message.properties not found");
-            }
-            properties.load(input);
-            return properties.getProperty("HELP_MESSAGE");
-        } catch (IOException e) {
-            throw new UncheckedIOException(HELP_RESOURCE_ERROR_PREFIX + e.getMessage(), e);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException(HELP_RESOURCE_ERROR_PREFIX + e.getMessage(), e);
-        }
     }
 
     private static void writeFailureLog(Exception failure) {
