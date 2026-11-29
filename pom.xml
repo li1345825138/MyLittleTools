@@ -73,6 +73,33 @@
                     <descriptorRefs>jar-with-dependencies</descriptorRefs>
                 </configuration>
             </plugin>
+
+            <!--
+                Rewrites the usage block of README.md from the Markdown help. No build
+                runs it; a maintainer does, with: mvn -q test-compile exec:java@update-readme
+            -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+
+                <executions>
+                    <execution>
+                        <id>update-readme</id>
+                        <phase>none</phase>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                        <configuration>
+                            <mainClass>org.mytool.ReadmeUsage</mainClass>
+                            <classpathScope>test</classpathScope>
+                            <arguments>
+                                <argument>${project.basedir}/README.md</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 </project>

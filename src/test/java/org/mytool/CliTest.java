@@ -57,11 +57,40 @@ class CliTest {
             "      jpgDirectory: directory of .jpg files",
             "      finalSaveName.jpg: output file ending in .jpg or .jpeg",
             "  -randpass <length>",
-            "      Generate a password with a specific length, from 8 to 1024 (inclusive).",
+            "      Generate a password with a specific length.",
+            "      length: integer from 8 to 1024 (inclusive)",
             "  -viewsql <databasePath>",
             "      View all stored passwords in the database.",
             "  -h",
-            "      Print this help message.");
+            "      Print this help message.",
+            "  --help-markdown",
+            "      Print this help message as Markdown.");
+
+    private static final String HELP_MARKDOWN = String.join(System.lineSeparator(),
+            "```",
+            "java -jar MyLittleTools option [argument1] [argument2] ...",
+            "```",
+            "",
+            "Options and Arguments:",
+            "",
+            "- `-hash <file1> <file2>`: Compare two files by hash.",
+            "- `-w <imageFolderPath>`: Convert WEBP images into JPG format.",
+            "  - `imageFolderPath`: directory of .webp files",
+            "- `-p <imageDirectory> <finalSaveName.pdf>`: Combine multiple JPG images into a single PDF file.",
+            "  - `imageDirectory`: directory of .jpg files",
+            "  - `finalSaveName.pdf`: output file ending in .pdf",
+            "- `-m <pdfDirectory> <finalSaveName.pdf>`: Merge a list of PDF files into a single PDF.",
+            "  - `pdfDirectory`: directory of .pdf files",
+            "  - `finalSaveName.pdf`: output file ending in .pdf",
+            "- `-mi <jpgDirectory> <finalSaveName.jpg>`: merge multiple images into single jpg format image"
+                    + " (jpg format only)",
+            "  - `jpgDirectory`: directory of .jpg files",
+            "  - `finalSaveName.jpg`: output file ending in .jpg or .jpeg",
+            "- `-randpass <length>`: Generate a password with a specific length.",
+            "  - `length`: integer from 8 to 1024 (inclusive)",
+            "- `-viewsql <databasePath>`: View all stored passwords in the database.",
+            "- `-h`: Print this help message.",
+            "- `--help-markdown`: Print this help message as Markdown.");
 
     private final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
     private final ByteArrayOutputStream stderr = new ByteArrayOutputStream();
@@ -74,23 +103,32 @@ class CliTest {
     @Test
     void bareInvocationPrintsHelpAndSucceeds() {
         assertEquals(0, cli().run(new String[0]));
-        assertHelpPrinted();
+        assertHelpPrinted(HELP_TEXT);
     }
 
     @Test
     void explicitHelpPrintsHelpAndSucceeds() {
         assertEquals(0, cli().run(new String[]{"-h"}));
-        assertHelpPrinted();
+        assertHelpPrinted(HELP_TEXT);
     }
 
     @Test
-    void aHelpRequestWithExtraArgumentsIsAUsageError() {
-        assertEquals(2, cli().run(new String[]{"-h", "ignored"}));
-        assertUsageErrorWithHelp("-h expects 0 argument(s) but got 1");
+    void markdownHelpPrintsOnlyTheMarkdownBodyAndSucceeds() throws IOException {
+        assertEquals(0, cli().run(new String[]{"--help-markdown"}));
+        assertHelpPrinted(HELP_MARKDOWN);
+        assertEquals(List.of(), fileNames(), "printing help must not write a file");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"-unknown", "-HASH", "-Mi", "hash", "-H", "-extractImages"})
+    @ValueSource(strings = {"-h", "--help-markdown"})
+    void aHelpRequestWithExtraArgumentsIsAUsageErrorAnsweredWithPlainTextHelp(String name) {
+        assertEquals(2, cli().run(new String[]{name, "ignored"}));
+        assertUsageErrorWithHelp(name + " expects 0 argument(s) but got 1");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-unknown", "-HASH", "-Mi", "hash", "-H", "-extractImages",
+            "--HELP-MARKDOWN", "-help-markdown", "--help"})
     void anUnknownOptionIsNamedOnStderrAndAnsweredWithHelp(String name) {
         assertEquals(2, cli().run(new String[]{name, "first.txt", "second.txt"}));
         assertUsageErrorWithHelp("Unknown option: " + name);
@@ -601,7 +639,7 @@ class CliTest {
 
     @ParameterizedTest
     @NullSource
-    @ValueSource(strings = {"-h"})
+    @ValueSource(strings = {"-h", "--help-markdown"})
     void aFailedHelpWriteIsAnInternalFailure(String name) {
         String[] args = name == null ? new String[0] : new String[]{name};
 
@@ -614,21 +652,26 @@ class CliTest {
             "-unknown    | Unknown option: -unknown",
             "-hash       | -hash expects 2 argument(s) but got 0",
             "-w dir more | -w expects 1 argument(s) but got 2",
-            "-h extra    | -h expects 0 argument(s) but got 1"})
+            "-h extra    | -h expects 0 argument(s) but got 1",
+            "--help-markdown extra | --help-markdown expects 0 argument(s) but got 1"})
     void aFailedHelpWriteOverridesTheUsageExitCode(String commandLine, String diagnostic) {
         assertEquals(1, cliWithUnwritableStdout(logged::add).run(commandLine.split(" ")));
         assertHelpWriteFailed(diagnostic + System.lineSeparator());
     }
 
-    @Test
-    void logSinkFailurePreservesAFailedHelpWrite() {
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "-unknown        | Unknown option: -unknown",
+            "-h              |",
+            "--help-markdown |"})
+    void logSinkFailurePreservesAFailedHelpWrite(String name, String diagnostic) {
         Cli cli = cliWithUnwritableStdout(failure -> {
             logged.add(failure);
             throw new IllegalStateException("Log could not be written");
         });
 
-        assertEquals(1, cli.run(new String[]{"-unknown"}));
-        assertHelpWriteFailed("Unknown option: -unknown" + System.lineSeparator());
+        assertEquals(1, cli.run(new String[]{name}));
+        assertHelpWriteFailed(diagnostic == null ? "" : diagnostic + System.lineSeparator());
     }
 
     @ParameterizedTest(name = "sink throws AssertionError: {0}")
@@ -661,8 +704,8 @@ class CliTest {
         assertEquals("Could not write help to stdout", logged.getFirst().getMessage());
     }
 
-    private void assertHelpPrinted() {
-        assertEquals(HELP_TEXT + System.lineSeparator(), stdout.toString(StandardCharsets.UTF_8));
+    private void assertHelpPrinted(String help) {
+        assertEquals(help + System.lineSeparator(), stdout.toString(StandardCharsets.UTF_8));
         assertEquals("", stderr.toString(StandardCharsets.UTF_8));
         assertTrue(logged.isEmpty());
         assertEquals(1, progressRuns.size());

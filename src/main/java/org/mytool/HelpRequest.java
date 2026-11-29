@@ -4,12 +4,13 @@ import java.util.Arrays;
 import java.util.Optional;
 
 /**
- * A request for Cli usage information. It selects no Tool and takes no
- * arguments.
+ * A request for Cli usage information, in one of the formats help comes in.
+ * It selects no Tool and takes no arguments.
  */
 enum HelpRequest {
 
-    PLAIN_TEXT("-h", "Print this help message.");
+    PLAIN_TEXT("-h", "Print this help message."),
+    MARKDOWN("--help-markdown", "Print this help message as Markdown.");
 
     private final String cliName;
     private final String summary;

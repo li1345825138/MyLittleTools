@@ -47,17 +47,18 @@ final class Cli {
         try {
             Progress runProgress = progressFactory.get();
             if (args.length == 0) {
-                printHelp();
+                printHelp(HelpRequest.PLAIN_TEXT);
                 return SUCCESS;
             }
 
             String name = args[0];
             List<String> arguments = Arrays.asList(args).subList(1, args.length);
-            if (HelpRequest.named(name).isPresent()) {
+            Optional<HelpRequest> help = HelpRequest.named(name);
+            if (help.isPresent()) {
                 if (!arguments.isEmpty()) {
                     return rejectWithHelp(wrongArgumentCount(name, 0, arguments.size()));
                 }
-                printHelp();
+                printHelp(help.get());
                 return SUCCESS;
             }
 
@@ -102,23 +103,13 @@ final class Cli {
                         Parameter.directoryOf("jpgDirectory", ".jpg"),
                         Parameter.outputFile("finalSaveName.jpg", ".jpg", ".jpeg"),
                         MergeRequest::new, this::mergeImages),
-                ToolDeclaration.of("-randpass",
-                        "Generate a password with a specific length, from %d to %d (inclusive)."
-                                .formatted(RandomPasswordGenerator.MIN_LENGTH, RandomPasswordGenerator.MAX_LENGTH),
+                ToolDeclaration.of("-randpass", "Generate a password with a specific length.",
                         Parameter.integer("length",
                                 RandomPasswordGenerator.MIN_LENGTH, RandomPasswordGenerator.MAX_LENGTH),
                         RandomPasswordRequest::new, (request, progress) -> generatePassword(request)),
                 ToolDeclaration.of("-viewsql", "View all stored passwords in the database.",
                         Parameter.path("databasePath"),
                         ViewPasswordsRequest::new, (request, progress) -> viewSqlite(request)));
-    }
-
-    /**
-     * Transitional Tool Request: the arguments as typed, for the Tools that
-     * still read them by position. Goes away with {@link Parameter#unchecked}.
-     */
-    private static String[] uncheckedArguments(String... arguments) {
-        return arguments;
     }
 
     private int execute(ToolDeclaration tool, List<String> arguments, Progress runProgress) throws Exception {
@@ -191,11 +182,11 @@ final class Cli {
 
     /**
      * Answers an invocation the Cli cannot route: the diagnostic goes to
-     * stderr and the full help to stdout.
+     * stderr and the full plain-text help to stdout, whichever name was typed.
      */
     private int rejectWithHelp(String diagnostic) throws IOException {
         err.println(diagnostic);
-        printHelp();
+        printHelp(HelpRequest.PLAIN_TEXT);
         return USAGE_ERROR;
     }
 
@@ -203,8 +194,8 @@ final class Cli {
         return "%s expects %d argument(s) but got %d".formatted(name, expected, actual);
     }
 
-    private void printHelp() throws IOException {
-        out.println(Help.plainText(tools));
+    private void printHelp(HelpRequest format) throws IOException {
+        out.println(Help.render(format, tools));
         if (out.checkError()) {
             throw new IOException("Could not write help to stdout");
         }

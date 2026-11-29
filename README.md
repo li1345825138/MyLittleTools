@@ -32,66 +32,35 @@ This will generate a fat JAR file in the `target` directory named `MyLittleTools
 
 ## Usage
 
-After building the project, you can run the tool with the following command:
-
-```bash
-java -jar MyLittleTools-jar-with-dependencies.jar [option] [arguments...]
+<!-- usage:start (generated; do not edit by hand, run: mvn -q test-compile exec:java@update-readme) -->
+```
+java -jar MyLittleTools option [argument1] [argument2] ...
 ```
 
-### Available Options
+Options and Arguments:
 
-#### File Hash Comparison
-Compare SHA-256 hashes of two files to check if they are identical.
-```bash
-java -jar MyLittleTools-jar-with-dependencies.jar -hash file1 file2
-```
-
-#### WEBP to JPG Conversion
-Convert all WEBP images in a directory to JPG format.
-```bash
-java -jar MyLittleTools-jar-with-dependencies.jar -w imageFolderPath
-```
-
-#### JPG to PDF Converter
-Combine multiple JPG images from a directory into a single PDF file.
-```bash
-java -jar MyLittleTools-jar-with-dependencies.jar -p imageDirectory finalSaveName.pdf
-```
-
-#### PDF Merger
-Merge multiple PDF files from a directory into a single PDF.
-```bash
-java -jar MyLittleTools-jar-with-dependencies.jar -m pdfDirectory finalSaveName.pdf
-```
-
-#### Multiple JPG Images Merger
-Merge multiple JPG images vertically into a single JPG image.
-```bash
-java -jar MyLittleTools-jar-with-dependencies.jar -mi jpgDirectory finalSaveName.jpg
-```
-
-#### Random Password Generator
-Generate a random password with specified length (minimum 8, maximum 1024).
-Passwords are stored in a local SQLite database to ensure uniqueness.
-```bash
-java -jar MyLittleTools-jar-with-dependencies.jar -randpass length
-```
-
-#### SQLite Database Viewer
-View all previously generated passwords stored in the SQLite database.
-```bash
-java -jar MyLittleTools-jar-with-dependencies.jar -viewsql databasePath
-```
-
-#### Help
-Display this help message.
-```bash
-java -jar MyLittleTools-jar-with-dependencies.jar -h
-```
+- `-hash <file1> <file2>`: Compare two files by hash.
+- `-w <imageFolderPath>`: Convert WEBP images into JPG format.
+  - `imageFolderPath`: directory of .webp files
+- `-p <imageDirectory> <finalSaveName.pdf>`: Combine multiple JPG images into a single PDF file.
+  - `imageDirectory`: directory of .jpg files
+  - `finalSaveName.pdf`: output file ending in .pdf
+- `-m <pdfDirectory> <finalSaveName.pdf>`: Merge a list of PDF files into a single PDF.
+  - `pdfDirectory`: directory of .pdf files
+  - `finalSaveName.pdf`: output file ending in .pdf
+- `-mi <jpgDirectory> <finalSaveName.jpg>`: merge multiple images into single jpg format image (jpg format only)
+  - `jpgDirectory`: directory of .jpg files
+  - `finalSaveName.jpg`: output file ending in .jpg or .jpeg
+- `-randpass <length>`: Generate a password with a specific length.
+  - `length`: integer from 8 to 1024 (inclusive)
+- `-viewsql <databasePath>`: View all stored passwords in the database.
+- `-h`: Print this help message.
+- `--help-markdown`: Print this help message as Markdown.
+<!-- usage:end -->
 
 ## Exit Codes
 
-- `0` — success, including a help request (`-h`, or no arguments at all)
+- `0` — success, including a help request (`-h`, `--help-markdown`, or no arguments at all)
 - `1` — internal failure, such as an unreadable file
 - `2` — usage error: an unknown option, the wrong number of arguments, an invalid argument value, a directory with no matching files, or a blank output name
 

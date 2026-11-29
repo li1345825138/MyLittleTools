@@ -94,21 +94,14 @@ final class Parameter<T> {
     }
 
     /**
-     * Transitional: hands the text on as typed, for a Tool that still checks
-     * its own arguments while it runs. Goes away once every Tool declares typed
-     * parameters.
-     */
-    static Parameter<String> unchecked(String name) {
-        return new Parameter<>(name, text -> text);
-    }
-
-    /**
      * A whole number between two bounds, both of them allowed. Text that is
      * not a whole number, or names one too large to hold, is rejected for the
-     * same reason as a number outside the bounds.
+     * same reason as a number outside the bounds. The bounds are declared here
+     * once: help shows the range the rule enforces.
      */
     static Parameter<Integer> integer(String name, int min, int max) {
-        String reason = "must be an integer from " + min + " to " + max + " (inclusive)";
+        String requirement = "integer from " + min + " to " + max + " (inclusive)";
+        String reason = "must be an " + requirement;
         return new Parameter<>(name, text -> {
             int value;
             try {
@@ -120,7 +113,7 @@ final class Parameter<T> {
                 throw new IllegalArgumentException(reason);
             }
             return value;
-        });
+        }, requirement);
     }
 
     String name() {
