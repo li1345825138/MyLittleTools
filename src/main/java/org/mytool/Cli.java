@@ -47,7 +47,8 @@ final class Cli {
         try {
             Progress runProgress = progressFactory.get();
             if (args.length == 0) {
-                printHelp(HelpRequest.PLAIN_TEXT);
+                // A bare invocation is the Help Request that -h spells out.
+                printHelp(HelpRequest.PLAIN_TEXT.format());
                 return SUCCESS;
             }
 
@@ -58,7 +59,7 @@ final class Cli {
                 if (!arguments.isEmpty()) {
                     return rejectWithHelp(wrongArgumentCount(name, 0, arguments.size()));
                 }
-                printHelp(help.get());
+                printHelp(help.get().format());
                 return SUCCESS;
             }
 
@@ -187,7 +188,7 @@ final class Cli {
      */
     private int rejectWithHelp(String diagnostic) throws IOException {
         err.println(diagnostic);
-        printHelp(HelpRequest.PLAIN_TEXT);
+        printHelp(HelpFormat.PLAIN_TEXT);
         return USAGE_ERROR;
     }
 
@@ -195,7 +196,7 @@ final class Cli {
         return "%s expects %d argument(s) but got %d".formatted(name, expected, actual);
     }
 
-    private void printHelp(HelpRequest format) throws IOException {
+    private void printHelp(HelpFormat format) throws IOException {
         out.println(Help.render(format, tools));
         if (out.checkError()) {
             throw new IOException("Could not write help to stdout");

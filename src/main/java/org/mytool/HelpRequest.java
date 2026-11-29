@@ -4,20 +4,22 @@ import java.util.Arrays;
 import java.util.Optional;
 
 /**
- * A request for Cli usage information, in one of the formats help comes in.
- * It selects no Tool and takes no arguments.
+ * A request for Cli usage information. It selects no Tool, takes no
+ * arguments, and asks for the help in one format.
  */
 enum HelpRequest {
 
-    PLAIN_TEXT("-h", "Print this help message."),
-    MARKDOWN("--help-markdown", "Print this help message as Markdown.");
+    PLAIN_TEXT("-h", "Print this help message.", HelpFormat.PLAIN_TEXT),
+    MARKDOWN("--help-markdown", "Print this help message as Markdown.", HelpFormat.MARKDOWN);
 
     private final String cliName;
     private final String summary;
+    private final HelpFormat format;
 
-    HelpRequest(String cliName, String summary) {
+    HelpRequest(String cliName, String summary, HelpFormat format) {
         this.cliName = cliName;
         this.summary = summary;
+        this.format = format;
     }
 
     /**
@@ -29,6 +31,13 @@ enum HelpRequest {
 
     String summary() {
         return summary;
+    }
+
+    /**
+     * @return the format this request asks for the help in
+     */
+    HelpFormat format() {
+        return format;
     }
 
     /**

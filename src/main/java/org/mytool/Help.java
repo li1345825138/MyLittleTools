@@ -32,7 +32,7 @@ final class Help {
     /**
      * @return the help in the given format, without a trailing line break
      */
-    static String render(HelpRequest format, List<ToolDeclaration> tools) {
+    static String render(HelpFormat format, List<ToolDeclaration> tools) {
         List<String> lines = switch (format) {
             case PLAIN_TEXT -> plainText(entries(tools));
             case MARKDOWN -> markdown(entries(tools));
