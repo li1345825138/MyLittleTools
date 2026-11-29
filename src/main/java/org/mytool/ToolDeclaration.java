@@ -5,9 +5,9 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
- * One Tool's entry in the Cli: the Option that selects it, its ordered
- * required parameters, the summary shown in help, and the execution its Tool
- * Request is handed to.
+ * One Tool's entry in the Cli: the name and the ordered required parameters of
+ * the Option that selects it, the summary shown in help, and the execution
+ * its Tool Request is handed to.
  *
  * <p>The factories tie the parameters' types to the Tool Request and the
  * Tool Request's type to the execution, so an execution never sees raw
@@ -34,14 +34,14 @@ final class ToolDeclaration {
         void execute(Progress progress) throws Exception;
     }
 
-    private final String option;
+    private final String optionName;
     private final String summary;
     private final List<Parameter<?>> parameters;
     private final Function<List<String>, BoundRequest> binding;
 
-    private ToolDeclaration(String option, String summary, List<Parameter<?>> parameters,
+    private ToolDeclaration(String optionName, String summary, List<Parameter<?>> parameters,
                             Function<List<String>, BoundRequest> binding) {
-        this.option = option;
+        this.optionName = optionName;
         this.summary = summary;
         this.parameters = parameters;
         this.binding = binding;
@@ -50,9 +50,9 @@ final class ToolDeclaration {
     /**
      * Declares a Tool that takes one argument.
      */
-    static <A, R> ToolDeclaration of(String option, String summary, Parameter<A> parameter,
+    static <A, R> ToolDeclaration of(String optionName, String summary, Parameter<A> parameter,
                                      Function<A, R> request, Execution<R> execution) {
-        return new ToolDeclaration(option, summary, List.of(parameter), arguments -> {
+        return new ToolDeclaration(optionName, summary, List.of(parameter), arguments -> {
             R toolRequest = request.apply(parameter.parse(arguments.get(0)));
             return progress -> execution.execute(toolRequest, progress);
         });
@@ -61,19 +61,19 @@ final class ToolDeclaration {
     /**
      * Declares a Tool that takes two arguments.
      */
-    static <A, B, R> ToolDeclaration of(String option, String summary, Parameter<A> first, Parameter<B> second,
+    static <A, B, R> ToolDeclaration of(String optionName, String summary, Parameter<A> first, Parameter<B> second,
                                         BiFunction<A, B, R> request, Execution<R> execution) {
-        return new ToolDeclaration(option, summary, List.of(first, second), arguments -> {
+        return new ToolDeclaration(optionName, summary, List.of(first, second), arguments -> {
             R toolRequest = request.apply(first.parse(arguments.get(0)), second.parse(arguments.get(1)));
             return progress -> execution.execute(toolRequest, progress);
         });
     }
 
     /**
-     * @return the name a user types to select this Tool
+     * @return the name of the Option, which a user types to select this Tool
      */
-    String option() {
-        return option;
+    String optionName() {
+        return optionName;
     }
 
     String summary() {
@@ -96,7 +96,7 @@ final class ToolDeclaration {
     BoundRequest bind(List<String> arguments) {
         if (arguments.size() != parameters.size()) {
             throw new IllegalArgumentException(
-                    option + " takes " + parameters.size() + " argument(s), not " + arguments.size());
+                    optionName + " takes " + parameters.size() + " argument(s), not " + arguments.size());
         }
         return binding.apply(arguments);
     }

@@ -65,7 +65,7 @@ final class Cli {
 
             // Option names match exactly, so they stay case-sensitive.
             Optional<ToolDeclaration> selected = tools.stream()
-                    .filter(tool -> tool.option().equals(name))
+                    .filter(tool -> tool.optionName().equals(name))
                     .findFirst();
             if (selected.isEmpty()) {
                 return rejectWithHelp("Unknown option: " + name);

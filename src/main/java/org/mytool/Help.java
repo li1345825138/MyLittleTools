@@ -78,7 +78,7 @@ final class Help {
     private static List<Entry> entries(List<ToolDeclaration> tools) {
         List<Entry> entries = new ArrayList<>();
         for (ToolDeclaration tool : tools) {
-            StringBuilder syntax = new StringBuilder(tool.option());
+            StringBuilder syntax = new StringBuilder(tool.optionName());
             List<Requirement> requirements = new ArrayList<>();
             for (Parameter<?> parameter : tool.parameters()) {
                 syntax.append(" <").append(parameter.name()).append('>');
