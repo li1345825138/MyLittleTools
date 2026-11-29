@@ -13,6 +13,8 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -41,12 +43,19 @@ class CliTest {
             "      Compare two files by hash.",
             "  -w <imageFolderPath>",
             "      Convert WEBP images into JPG format.",
+            "      imageFolderPath: directory of .webp files",
             "  -p <imageDirectory> <finalSaveName.pdf>",
             "      Combine multiple JPG images into a single PDF file.",
+            "      imageDirectory: directory of .jpg files",
+            "      finalSaveName.pdf: output file ending in .pdf",
             "  -m <pdfDirectory> <finalSaveName.pdf>",
             "      Merge a list of PDF files into a single PDF.",
+            "      pdfDirectory: directory of .pdf files",
+            "      finalSaveName.pdf: output file ending in .pdf",
             "  -mi <jpgDirectory> <finalSaveName.jpg>",
             "      merge multiple images into single jpg format image (jpg format only)",
+            "      jpgDirectory: directory of .jpg files",
+            "      finalSaveName.jpg: output file ending in .jpg or .jpeg",
             "  -randpass <length>",
             "      Generate a password with a specific length.",
             "  -viewsql <databasePath>",
@@ -283,13 +292,12 @@ class CliTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"-w, .webp", "-p, .jpg", "-m, .pdf", "-mi, .jpg"})
-    void anEmptyDirectoryIsAUsageErrorForEveryMediaTool(String option, String extension) {
-        Path output = tempDir.resolve("out");
+    @CsvSource({"-w, .webp,", "-p, .jpg, out.pdf", "-m, .pdf, out.pdf", "-mi, .jpg, out.jpg"})
+    void anEmptyDirectoryIsAUsageErrorForEveryMediaTool(String option, String extension, String outputName) {
         // -w names its own outputs, so it takes the directory alone.
-        String[] args = option.equals("-w")
+        String[] args = outputName == null
                 ? new String[]{option, tempDir.toString()}
-                : new String[]{option, tempDir.toString(), output.toString()};
+                : new String[]{option, tempDir.toString(), tempDir.resolve(outputName).toString()};
 
         assertEquals(2, cli().run(args));
         assertMediaUsageError("No " + extension + " files in " + tempDir);
@@ -303,12 +311,200 @@ class CliTest {
         assertMediaUsageError(missing + " is not a directory");
     }
 
-    @Test
-    void aBlankOutputNameIsAUsageError() throws IOException {
-        writeJpg("01.jpg", 4, 4);
+    @ParameterizedTest
+    @CsvSource({"-w,", "-p, out.pdf", "-m, out.pdf", "-mi, out.jpg"})
+    void aFileGivenAsTheInputDirectoryIsAUsageErrorForEveryMediaTool(String option, String outputName)
+            throws IOException {
+        Path file = Files.writeString(tempDir.resolve("a-file"), "not a directory");
+        // -w names its own outputs, so it takes the directory alone.
+        String[] args = outputName == null
+                ? new String[]{option, file.toString()}
+                : new String[]{option, file.toString(), tempDir.resolve(outputName).toString()};
 
-        assertEquals(2, cli().run(new String[]{"-mi", tempDir.toString(), "  "}));
-        assertMediaUsageError("An output file name is required");
+        assertEquals(2, cli().run(args));
+        assertMediaUsageError(file + " is not a directory");
+        assertEquals(List.of("a-file"), fileNames());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "-w  |         | reading a.webp",
+            "-p  | out.pdf | reading b.jpg, reading c.JPG",
+            "-m  | out.pdf | reading e.pdf",
+            "-mi | out.jpg | reading b.jpg, reading c.JPG"})
+    void eachMediaToolReadsOnlyTheFilesOfItsDeclaredKind(String option, String outputName, String expectedReads)
+            throws IOException {
+        writeWebp("a.webp");
+        writeJpg("b.jpg", 10, 10);
+        writeJpg("c.JPG", 10, 10);
+        writeJpg("d.jpeg", 10, 10);
+        writePdf("e.pdf");
+        Files.writeString(tempDir.resolve("f.txt"), "text");
+        // -w names its own outputs, so it takes the directory alone.
+        String[] args = outputName == null
+                ? new String[]{option, tempDir.toString()}
+                : new String[]{option, tempDir.toString(), tempDir.resolve(outputName).toString()};
+
+        assertEquals(0, cli().run(args));
+        assertEquals("", stderr.toString(StandardCharsets.UTF_8));
+        assertEquals(List.of(expectedReads.split(", ")),
+                progressRuns.getFirst().steps.stream().filter(step -> step.startsWith("reading ")).toList());
+    }
+
+    @Test
+    void anUnreadableMediaFileIsAnInternalFailure() throws IOException {
+        Path broken = Files.writeString(tempDir.resolve("broken.jpg"), "not an image");
+        Path output = tempDir.resolve("out.pdf");
+
+        assertEquals(1, cli().run(new String[]{"-p", tempDir.toString(), output.toString()}));
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        assertEquals("Not a readable image: " + broken + System.lineSeparator(),
+                stderr.toString(StandardCharsets.UTF_8));
+        assertEquals(1, logged.size());
+        assertInstanceOf(IOException.class, logged.getFirst());
+        assertTrue(Files.notExists(output));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-p, finalSaveName.pdf", "-m, finalSaveName.pdf", "-mi, finalSaveName.jpg"})
+    void aBlankOutputNameIsAUsageErrorNamingItsParameter(String option, String parameter) throws Exception {
+        String directory = runnableArguments(option).getFirst();
+
+        assertEquals(2, cli().run(new String[]{option, directory, " \t "}));
+        assertMediaUsageError("Invalid " + parameter + ": path must not be blank");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "-p  | report.data     | finalSaveName.pdf | .pdf",
+            "-p  | report          | finalSaveName.pdf | .pdf",
+            "-p  | report.jpg      | finalSaveName.pdf | .pdf",
+            "-p  | report.pdf.bak  | finalSaveName.pdf | .pdf",
+            "-m  | merged.txt      | finalSaveName.pdf | .pdf",
+            "-m  | pdf             | finalSaveName.pdf | .pdf",
+            "-mi | stacked.png     | finalSaveName.jpg | .jpg or .jpeg",
+            "-mi | stacked.pdf     | finalSaveName.jpg | .jpg or .jpeg",
+            "-mi | stacked.jpg.tmp | finalSaveName.jpg | .jpg or .jpeg",
+            "-mi | jpeg            | finalSaveName.jpg | .jpg or .jpeg"})
+    void anOutputNameOfTheWrongFormatIsRejectedBeforeAnythingIsWritten(
+            String option, String outputName, String parameter, String accepted) throws Exception {
+        String directory = runnableArguments(option).getFirst();
+        Path output = Files.writeString(Files.createDirectory(tempDir.resolve("outputs")).resolve(outputName),
+                "keep me");
+
+        assertEquals(2, cli().run(new String[]{option, directory, output.toString()}));
+        assertMediaUsageError("Invalid " + parameter + ": path must end in " + accepted);
+        assertEquals("keep me", Files.readString(output), "the existing file must not be overwritten");
+    }
+
+    @Test
+    void mediaPathsWithSpacesAreUsedExactlyAsTyped() throws IOException {
+        Path directory = Files.createDirectory(tempDir.resolve(" my images"));
+        assertTrue(ImageIO.write(new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB), "jpg",
+                directory.resolve("01.jpg").toFile()));
+        Path output = tempDir.resolve(" my report.pdf");
+
+        assertEquals(0, cli().run(new String[]{"-p", directory.toString(), output.toString()}));
+        assertMediaSucceeded("Wrote 1 page(s) to " + output,
+                "reading 01.jpg", "done", "writing  my report.pdf", "done");
+        assertTrue(Files.isRegularFile(output));
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows refuses a path that ends in a space as illegal syntax")
+    void anOutputNameIsNotTrimmedBeforeItsSuffixIsChecked() throws IOException {
+        writeJpg("01.jpg", 10, 10);
+
+        assertEquals(2, cli().run(new String[]{"-p", tempDir.toString(), tempDir.resolve("report.pdf ").toString()}));
+        assertMediaUsageError("Invalid finalSaveName.pdf: path must end in .pdf");
+        assertEquals(List.of("01.jpg"), fileNames());
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows refuses a path of only spaces as illegal syntax")
+    void aWhitespaceOnlyInputPathIsLeftForTheToolToCheck() {
+        assertEquals(2, cli().run(new String[]{"-mi", "  ", tempDir.resolve("out.jpg").toString()}));
+        assertMediaUsageError("   is not a directory");
+    }
+
+    @Test
+    void anOutputPathWithoutAFileNameIsRejectedForItsFormat() throws IOException {
+        writeJpg("01.jpg", 10, 10);
+        // A root is the one path with no file name at all.
+        String root = tempDir.getRoot().toString();
+
+        assertEquals(2, cli().run(new String[]{"-p", tempDir.toString(), root}));
+        assertMediaUsageError("Invalid finalSaveName.pdf: path must end in .pdf");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-p, report.data, finalSaveName.pdf, .pdf", "-m, merged.txt, finalSaveName.pdf, .pdf",
+            "-mi, stacked.png, finalSaveName.jpg, .jpg or .jpeg"})
+    void anInvalidOutputNameIsReportedAheadOfAMissingInputDirectory(
+            String option, String outputName, String parameter, String accepted) {
+        Path missing = tempDir.resolve("missing");
+
+        assertEquals(2, cli().run(new String[]{option, missing.toString(), tempDir.resolve(outputName).toString()}));
+        assertMediaUsageError("Invalid " + parameter + ": path must end in " + accepted);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-w, 1, imageFolderPath", "-p, 1, imageDirectory", "-p, 2, finalSaveName.pdf",
+            "-m, 1, pdfDirectory", "-m, 2, finalSaveName.pdf", "-mi, 1, jpgDirectory", "-mi, 2, finalSaveName.jpg"})
+    void anEmptyMediaPathIsAUsageErrorNamingItsParameter(String option, int position, String parameter)
+            throws Exception {
+        String[] args = Stream.concat(Stream.of(option), runnableArguments(option).stream()).toArray(String[]::new);
+        args[position] = "";
+        List<String> filesBefore = fileNames();
+
+        assertEquals(2, cli().run(args));
+        assertMediaUsageError("Invalid " + parameter + ": path must not be empty");
+        assertEquals(filesBefore, fileNames(), "the Tool must not have run");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-w, 1, imageFolderPath", "-p, 1, imageDirectory", "-p, 2, finalSaveName.pdf",
+            "-m, 1, pdfDirectory", "-m, 2, finalSaveName.pdf", "-mi, 1, jpgDirectory", "-mi, 2, finalSaveName.jpg"})
+    void aMediaPathWithIllegalSyntaxIsAUsageErrorNamingItsParameter(String option, int position, String parameter)
+            throws Exception {
+        String[] args = Stream.concat(Stream.of(option), runnableArguments(option).stream()).toArray(String[]::new);
+        // No platform accepts a NUL character in a path. The name still ends in every accepted suffix's
+        // letters, so only the syntax can be what is wrong with it.
+        args[position] = "illegal\0path.pdf.jpg";
+        List<String> filesBefore = fileNames();
+
+        assertEquals(2, cli().run(args));
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        String diagnostic = stderr.toString(StandardCharsets.UTF_8);
+        // The reason is the platform's own, so only its presence is checked.
+        assertTrue(diagnostic.matches("Invalid " + parameter + ": \\S.*\\R"), diagnostic);
+        assertTrue(logged.isEmpty());
+        assertEquals(filesBefore, fileNames(), "the Tool must not have run");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-p, report.PDF", "-p, report.Pdf", "-m, merged.PDF", "-m, merged.pDF"})
+    void aPdfOutputSuffixIsAcceptedInAnyLetterCase(String option, String outputName) throws Exception {
+        String directory = runnableArguments(option).getFirst();
+        Path output = tempDir.resolve(outputName);
+
+        assertEquals(0, cli().run(new String[]{option, directory, output.toString()}));
+        assertEquals("", stderr.toString(StandardCharsets.UTF_8));
+        try (PDDocument document = Loader.loadPDF(output.toFile())) {
+            assertEquals(1, document.getNumberOfPages());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"stacked.JPG", "stacked.Jpg", "stacked.jpeg", "stacked.JPEG", "stacked.JpEg"})
+    void aStackedImageOutputAcceptsBothJpegSuffixesInAnyLetterCase(String outputName) throws IOException {
+        writeJpg("01.jpg", 10, 10);
+        Path output = tempDir.resolve(outputName);
+
+        assertEquals(0, cli().run(new String[]{"-mi", tempDir.toString(), output.toString()}));
+        assertMediaSucceeded("Merged 1 image(s) into " + output + " (10x10)",
+                "reading 01.jpg", "done", "writing " + outputName, "done");
+        assertEquals("JPEG", formatOf(output));
     }
 
     @Test
@@ -495,6 +691,16 @@ class CliTest {
     private void writeJpg(String name, int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         assertTrue(ImageIO.write(image, "jpg", tempDir.resolve(name).toFile()));
+    }
+
+    /**
+     * @return the image format the file's content is in, whatever its name says
+     */
+    private static String formatOf(Path image) throws IOException {
+        try (ImageInputStream input = ImageIO.createImageInputStream(image.toFile())) {
+            ImageReader reader = ImageIO.getImageReaders(input).next();
+            return reader.getFormatName();
+        }
     }
 
     private void writeWebp(String name) throws IOException {

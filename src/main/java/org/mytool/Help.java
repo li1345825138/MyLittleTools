@@ -25,6 +25,10 @@ final class Help {
                 syntax.append(" <").append(parameter.name()).append('>');
             }
             addEntry(lines, syntax.toString(), tool.summary());
+            for (Parameter<?> parameter : tool.parameters()) {
+                parameter.requirement().ifPresent(requirement ->
+                        lines.add("      " + parameter.name() + ": " + requirement));
+            }
         }
         for (HelpRequest request : HelpRequest.values()) {
             addEntry(lines, request.cliName(), request.summary());

@@ -87,20 +87,23 @@ final class Cli {
                 ToolDeclaration.of("-hash", "Compare two files by hash.",
                         Parameter.path("file1"), Parameter.path("file2"),
                         HashRequest::new, (request, progress) -> compareHash(request)),
+                ToolDeclaration.of("-w", "Convert WEBP images into JPG format.",
+                        Parameter.directoryOf("imageFolderPath", ".webp"),
+                        WebpRequest::new, this::convertWebp),
+                ToolDeclaration.of("-p", "Combine multiple JPG images into a single PDF file.",
+                        Parameter.directoryOf("imageDirectory", ".jpg"),
+                        Parameter.outputFile("finalSaveName.pdf", ".pdf"),
+                        MergeRequest::new, this::convertJpgsToPdf),
+                ToolDeclaration.of("-m", "Merge a list of PDF files into a single PDF.",
+                        Parameter.directoryOf("pdfDirectory", ".pdf"),
+                        Parameter.outputFile("finalSaveName.pdf", ".pdf"),
+                        MergeRequest::new, this::mergePdfs),
+                ToolDeclaration.of("-mi", "merge multiple images into single jpg format image (jpg format only)",
+                        Parameter.directoryOf("jpgDirectory", ".jpg"),
+                        Parameter.outputFile("finalSaveName.jpg", ".jpg", ".jpeg"),
+                        MergeRequest::new, this::mergeImages),
                 // Transitional: the Tools below still take their arguments as unchecked
                 // text. Each is due a typed Tool Request, declared the way -hash is.
-                ToolDeclaration.of("-w", "Convert WEBP images into JPG format.",
-                        Parameter.unchecked("imageFolderPath"),
-                        Cli::uncheckedArguments, this::convertWebp),
-                ToolDeclaration.of("-p", "Combine multiple JPG images into a single PDF file.",
-                        Parameter.unchecked("imageDirectory"), Parameter.unchecked("finalSaveName.pdf"),
-                        Cli::uncheckedArguments, this::convertJpgsToPdf),
-                ToolDeclaration.of("-m", "Merge a list of PDF files into a single PDF.",
-                        Parameter.unchecked("pdfDirectory"), Parameter.unchecked("finalSaveName.pdf"),
-                        Cli::uncheckedArguments, this::mergePdfs),
-                ToolDeclaration.of("-mi", "merge multiple images into single jpg format image (jpg format only)",
-                        Parameter.unchecked("jpgDirectory"), Parameter.unchecked("finalSaveName.jpg"),
-                        Cli::uncheckedArguments, this::mergeImages),
                 ToolDeclaration.of("-randpass", "Generate a password with a specific length.",
                         Parameter.unchecked("length"),
                         Cli::uncheckedArguments, (arguments, progress) -> generatePassword(arguments)),
@@ -150,50 +153,40 @@ final class Cli {
         }
     }
 
-    private void convertWebp(String[] arguments, Progress runProgress) throws IOException {
-        List<Path> webps = filesIn(arguments[0], ".webp");
+    private void convertWebp(WebpRequest request, Progress runProgress) throws IOException {
+        List<Path> webps = filesIn(request.source());
         WebpConverter.Result result = new WebpConverter().convert(webps, runProgress);
         out.printf("Converted %d WEBP file(s) to JPG%n", result.outputs().size());
     }
 
-    private void convertJpgsToPdf(String[] arguments, Progress runProgress) throws IOException {
-        List<Path> images = filesIn(arguments[0], ".jpg");
-        JpgToPdf.Result result = new JpgToPdf().convert(images, outputPath(arguments[1]), runProgress);
+    private void convertJpgsToPdf(MergeRequest request, Progress runProgress) throws IOException {
+        List<Path> images = filesIn(request.source());
+        JpgToPdf.Result result = new JpgToPdf().convert(images, request.output(), runProgress);
         out.printf("Wrote %d page(s) to %s%n", result.pageCount(), result.output());
     }
 
-    private void mergePdfs(String[] arguments, Progress runProgress) throws IOException {
-        List<Path> pdfs = filesIn(arguments[0], ".pdf");
-        PdfMerger.Result result = new PdfMerger().merge(pdfs, outputPath(arguments[1]), runProgress);
+    private void mergePdfs(MergeRequest request, Progress runProgress) throws IOException {
+        List<Path> pdfs = filesIn(request.source());
+        PdfMerger.Result result = new PdfMerger().merge(pdfs, request.output(), runProgress);
         out.printf("Merged %d PDF(s) into %s%n", result.sourceCount(), result.output());
     }
 
-    private void mergeImages(String[] arguments, Progress runProgress) throws IOException {
-        List<Path> images = filesIn(arguments[0], ".jpg");
-        ImageStacker.Result result = new ImageStacker().stack(images, outputPath(arguments[1]), runProgress);
+    private void mergeImages(MergeRequest request, Progress runProgress) throws IOException {
+        List<Path> images = filesIn(request.source());
+        ImageStacker.Result result = new ImageStacker().stack(images, request.output(), runProgress);
         out.printf("Merged %d image(s) into %s (%dx%d)%n",
                 result.imageCount(), result.output(), result.width(), result.height());
     }
 
     /**
-     * @throws UsageException when the directory holds no files of that kind
+     * @throws UsageException when the directory holds no files of its kind
      */
-    private static List<Path> filesIn(String directory, String extension) throws IOException {
-        List<Path> files = FileFinder.find(Path.of(directory), extension);
+    private static List<Path> filesIn(InputDirectory source) throws IOException {
+        List<Path> files = FileFinder.find(source.path(), source.extension());
         if (files.isEmpty()) {
-            throw new UsageException("No " + extension + " files in " + directory);
+            throw new UsageException("No " + source.extension() + " files in " + source.path());
         }
         return files;
-    }
-
-    /**
-     * @throws UsageException when the caller left the output name blank
-     */
-    private static Path outputPath(String name) {
-        if (name == null || name.isBlank()) {
-            throw new UsageException("An output file name is required");
-        }
-        return Path.of(name);
     }
 
     /**
