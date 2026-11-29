@@ -44,10 +44,32 @@
     <build>
         <finalName>MyLittleTools</finalName>
         <plugins>
+            <!--
+                `mvn test` runs the *Test classes. The *IT classes start the packaged jar as a
+                process of its own, so they wait until it is built and run with: mvn verify
+            -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.6</version>
+
+                <executions>
+                    <execution>
+                        <id>packaged-cli</id>
+                        <phase>integration-test</phase>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>**/*IT.java</include>
+                            </includes>
+                            <systemPropertyVariables>
+                                <packagedCli>${project.build.directory}/${project.build.finalName}-jar-with-dependencies.jar</packagedCli>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
 
             <plugin>

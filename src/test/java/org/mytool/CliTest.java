@@ -36,7 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CliTest {
 
-    private static final String HELP_TEXT = String.join(System.lineSeparator(),
+    /** The plain-text help, which the packaged Cli is held to as well. */
+    static final String HELP_TEXT = String.join(System.lineSeparator(),
             "Usage: java -jar MyLittleTools option [argument1] [argument2] ...",
             "Options and Arguments:",
             "  -hash <file1> <file2>",
