@@ -188,6 +188,18 @@ class CliTest {
         assertHashesMatch(padded, padded);
     }
 
+    @Test
+    void hashReportsEachFileInTheTextTheUserTypedForIt() throws IOException {
+        Files.writeString(tempDir.resolve("first.txt"), "first");
+        Files.writeString(tempDir.resolve("second.txt"), "first");
+        // Neither is the text its parsed path prints as: parsing drops a doubled or a trailing separator.
+        String doubled = tempDir + "//first.txt";
+        String trailing = tempDir + "/second.txt/";
+
+        assertEquals(0, cli().run(new String[]{"-hash", doubled, trailing}));
+        assertHashesMatch(doubled, trailing);
+    }
+
     @ParameterizedTest
     @CsvSource({"1, file1", "2, file2"})
     void anEmptyHashPathIsAUsageErrorNamingItsParameter(int position, String parameter) throws IOException {
@@ -419,6 +431,22 @@ class CliTest {
 
         assertEquals(2, cli().run(args));
         assertMediaUsageError("No " + extension + " files in " + tempDir);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-w, .webp,", "-p, .jpg, out.pdf", "-m, .pdf, out.pdf", "-mi, .jpg, out.jpg"})
+    void anEmptyDirectoryIsNamedInTheTextTheUserTypedForIt(String option, String extension, String outputName)
+            throws IOException {
+        Files.createDirectory(tempDir.resolve("empty"));
+        // Not the text its parsed path prints as: parsing drops a doubled and a trailing separator.
+        String typed = tempDir + "//empty/";
+        // -w names its own outputs, so it takes the directory alone.
+        String[] args = outputName == null
+                ? new String[]{option, typed}
+                : new String[]{option, typed, tempDir.resolve(outputName).toString()};
+
+        assertEquals(2, cli().run(args));
+        assertMediaUsageError("No " + extension + " files in " + typed);
     }
 
     @Test

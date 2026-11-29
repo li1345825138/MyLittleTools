@@ -123,9 +123,10 @@ final class Cli {
     }
 
     private void compareHash(HashRequest request) throws IOException {
-        HashComparer.Comparison comparison = new HashComparer().compare(request.file1(), request.file2());
-        out.printf("FILE 1: %s  Hash: %s%n", request.file1(), comparison.file1Hash());
-        out.printf("FILE 2: %s  Hash: %s%n", request.file2(), comparison.file2Hash());
+        HashComparer.Comparison comparison =
+                new HashComparer().compare(request.file1().path(), request.file2().path());
+        out.printf("FILE 1: %s  Hash: %s%n", request.file1().text(), comparison.file1Hash());
+        out.printf("FILE 2: %s  Hash: %s%n", request.file2().text(), comparison.file2Hash());
         out.printf("Hash Result: %s%n", comparison.equal() ? "Hash Correct" : "File has been modify");
     }
 
@@ -137,7 +138,7 @@ final class Cli {
     }
 
     private void viewSqlite(ViewPasswordsRequest request) throws Exception {
-        try (PasswordStore store = PasswordStore.open(request.databasePath())) {
+        try (PasswordStore store = PasswordStore.open(request.databasePath().path())) {
             List<String> passwords = store.all();
             passwords.forEach(out::println);
             out.printf("Total Records: %d%n", passwords.size());
@@ -173,9 +174,9 @@ final class Cli {
      * @throws UsageException when the directory holds no files of its kind
      */
     private static List<Path> filesIn(InputDirectory source) throws IOException {
-        List<Path> files = FileFinder.find(source.path(), source.extension());
+        List<Path> files = FileFinder.find(source.directory().path(), source.extension());
         if (files.isEmpty()) {
-            throw new UsageException("No " + source.extension() + " files in " + source.path());
+            throw new UsageException("No " + source.extension() + " files in " + source.directory().text());
         }
         return files;
     }

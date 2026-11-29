@@ -38,16 +38,17 @@ final class Parameter<T> {
     }
 
     /**
-     * A filesystem path, taken exactly as typed. Only the text is checked;
-     * whether anything exists there is for the Tool to find out.
+     * A filesystem path, taken exactly as typed and kept beside the path it
+     * names. Only the text is checked; whether anything exists there is for
+     * the Tool to find out.
      */
-    static Parameter<Path> path(String name) {
+    static Parameter<PathArgument> path(String name) {
         return new Parameter<>(name, text -> {
             if (text.isEmpty()) {
                 throw new IllegalArgumentException("path must not be empty");
             }
             // Illegal syntax surfaces as InvalidPathException, itself an IllegalArgumentException.
-            return Path.of(text);
+            return new PathArgument(text, Path.of(text));
         });
     }
 
@@ -60,7 +61,7 @@ final class Parameter<T> {
      * @param extension the kind of file the Tool reads, such as {@code .jpg}
      */
     static Parameter<InputDirectory> directoryOf(String name, String extension) {
-        Function<String, Path> anyPath = path(name).rule;
+        Function<String, PathArgument> anyPath = path(name).rule;
         return new Parameter<>(name, text -> new InputDirectory(anyPath.apply(text), extension),
                 "directory of " + extension + " files");
     }
@@ -74,14 +75,14 @@ final class Parameter<T> {
      *                 {@code .jpg} and {@code .jpeg}
      */
     static Parameter<Path> outputFile(String name, String... suffixes) {
-        Function<String, Path> anyPath = path(name).rule;
+        Function<String, PathArgument> anyPath = path(name).rule;
         String accepted = String.join(" or ", suffixes);
         return new Parameter<>(name, text -> {
             // Checked ahead of the syntax, which on Windows refuses whitespace for a reason of its own.
             if (!text.isEmpty() && text.isBlank()) {
                 throw new IllegalArgumentException("path must not be blank");
             }
-            Path file = anyPath.apply(text);
+            Path file = anyPath.apply(text).path();
             // A root has no file name, so it cannot end in anything.
             String fileName = file.getFileName() == null
                     ? ""
