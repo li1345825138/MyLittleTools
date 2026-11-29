@@ -47,6 +47,27 @@ final class Parameter<T> {
         return new Parameter<>(name, text -> text);
     }
 
+    /**
+     * A whole number between two bounds, both of them allowed. Text that is
+     * not a whole number, or names one too large to hold, is rejected for the
+     * same reason as a number outside the bounds.
+     */
+    static Parameter<Integer> integer(String name, int min, int max) {
+        String reason = "must be an integer from " + min + " to " + max + " (inclusive)";
+        return new Parameter<>(name, text -> {
+            int value;
+            try {
+                value = Integer.parseInt(text);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(reason);
+            }
+            if (value < min || value > max) {
+                throw new IllegalArgumentException(reason);
+            }
+            return value;
+        });
+    }
+
     String name() {
         return name;
     }

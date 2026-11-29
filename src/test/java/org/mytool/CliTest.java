@@ -48,7 +48,7 @@ class CliTest {
             "  -mi <jpgDirectory> <finalSaveName.jpg>",
             "      merge multiple images into single jpg format image (jpg format only)",
             "  -randpass <length>",
-            "      Generate a password with a specific length.",
+            "      Generate a password with a specific length, from 8 to 1024 (inclusive).",
             "  -viewsql <databasePath>",
             "      View all stored passwords in the database.",
             "  -h",
@@ -185,17 +185,86 @@ class CliTest {
     }
 
     @Test
-    void randpassPrintsTheGeneratedPasswordAndStoresItInTheConfiguredDatabase() {
+    void viewSqlAcceptsADatabasePathWithSpacesAndAnySuffix() throws Exception {
+        Path database = tempDir.resolve(" spaced name.unknown");
+        try (PasswordStore store = PasswordStore.create(database)) {
+            store.storeIfAbsent("only-password");
+        }
+
+        assertEquals(0, cli().run(new String[]{"-viewsql", database.toString()}));
+        assertEquals("only-password%nTotal Records: 1%n".formatted(), stdout.toString(StandardCharsets.UTF_8));
+        assertEquals("", stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows has no file names that end in a space")
+    void viewSqlLooksForTheDatabasePathExactlyAsTypedWithoutTrimmingIt() throws Exception {
+        // Trimmed, the path would name this database and its record would be listed.
+        try (PasswordStore neighbour = PasswordStore.create(tempDir.resolve("padded"))) {
+            neighbour.storeIfAbsent("from-the-trimmed-name");
+        }
+        String padded = tempDir.resolve("padded ").toString();
+
+        assertEquals(2, cli().run(new String[]{"-viewsql", padded}));
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        assertEquals(padded + " does not exist" + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+    }
+
+    @Test
+    void viewSqlOfAMissingDatabaseIsAUsageErrorAndCreatesNothing() throws IOException {
+        Path missing = tempDir.resolve("missing.sql");
+
+        assertEquals(2, cli().run(new String[]{"-viewsql", missing.toString()}));
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        assertEquals(missing + " does not exist" + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+        assertEquals(List.of(), fileNames(), "viewing must not create a database");
+    }
+
+    @Test
+    void viewSqlOfADatabaseHoldingNoPasswordTableIsAUsageError() throws IOException {
+        // SQLite reads an empty file as a database with no tables.
+        Path empty = Files.createFile(tempDir.resolve("empty.sql"));
+
+        assertEquals(2, cli().run(new String[]{"-viewsql", empty.toString()}));
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        assertEquals(empty + " holds no password table" + System.lineSeparator(),
+                stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
+    }
+
+    @Test
+    void anEmptyDatabasePathIsAUsageErrorNamingItsParameter() {
+        assertEquals(2, cli().run(new String[]{"-viewsql", ""}));
+        assertInvalidArgument("Invalid databasePath: path must not be empty");
+    }
+
+    @Test
+    void aDatabasePathWithIllegalSyntaxIsAUsageErrorNamingItsParameter() {
+        // No platform accepts a NUL character in a path.
+        assertEquals(2, cli().run(new String[]{"-viewsql", "illegal\0path"}));
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        String diagnostic = stderr.toString(StandardCharsets.UTF_8);
+        // The reason is the platform's own, so only its presence is checked.
+        assertTrue(diagnostic.matches("Invalid databasePath: \\S.*\\R"), diagnostic);
+        assertTrue(logged.isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {8, 12, 1024})
+    void randpassPrintsTheGeneratedPasswordAndStoresItInTheConfiguredDatabase(int length) {
         Cli cli = cli();
 
-        assertEquals(0, cli.run(new String[]{"-randpass", "12"}));
+        assertEquals(0, cli.run(new String[]{"-randpass", Integer.toString(length)}));
         List<String> lines = stdout.toString(StandardCharsets.UTF_8).lines().toList();
         assertEquals(1, lines.size());
         String prefix = "Random Password: ";
         String line = lines.getFirst();
         assertTrue(line.startsWith(prefix), line);
         String password = line.substring(prefix.length());
-        assertEquals(12, password.length());
+        assertEquals(length, password.length());
 
         stdout.reset();
         assertEquals(0, cli.run(new String[]{"-viewsql", passwordDatabase().toString()}));
@@ -204,12 +273,23 @@ class CliTest {
         assertTrue(logged.isEmpty());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "", "12.5", " 12", "99999999999999999999", "7", "0", "-5", "1025"})
+    void aPasswordLengthThatIsNotAnIntegerInRangeIsAUsageErrorAndCreatesNoDatabase(String length)
+            throws IOException {
+        assertEquals(2, cli().run(new String[]{"-randpass", length}));
+        assertInvalidArgument("Invalid length: must be an integer from 8 to 1024 (inclusive)");
+        assertEquals(List.of(), fileNames(), "the database must not have been created");
+    }
+
     @Test
-    void nonNumericPasswordLengthIsAUsageError() {
-        assertEquals(2, cli().run(new String[]{"-randpass", "abc"}));
-        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
-        assertEquals("Not a number: abc" + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
-        assertTrue(logged.isEmpty());
+    void anInvalidPasswordLengthIsRejectedWithoutOpeningTheDatabase() throws IOException {
+        // Opening this as a database would fail, and that failure is not a usage error.
+        Files.writeString(passwordDatabase(), "not a database");
+
+        assertEquals(2, cli().run(new String[]{"-randpass", "1025"}));
+        assertInvalidArgument("Invalid length: must be an integer from 8 to 1024 (inclusive)");
+        assertEquals("not a database", Files.readString(passwordDatabase()));
     }
 
     @Test

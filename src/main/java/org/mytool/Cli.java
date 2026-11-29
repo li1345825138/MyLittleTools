@@ -101,12 +101,15 @@ final class Cli {
                 ToolDeclaration.of("-mi", "merge multiple images into single jpg format image (jpg format only)",
                         Parameter.unchecked("jpgDirectory"), Parameter.unchecked("finalSaveName.jpg"),
                         Cli::uncheckedArguments, this::mergeImages),
-                ToolDeclaration.of("-randpass", "Generate a password with a specific length.",
-                        Parameter.unchecked("length"),
-                        Cli::uncheckedArguments, (arguments, progress) -> generatePassword(arguments)),
+                ToolDeclaration.of("-randpass",
+                        "Generate a password with a specific length, from %d to %d (inclusive)."
+                                .formatted(RandomPasswordGenerator.MIN_LENGTH, RandomPasswordGenerator.MAX_LENGTH),
+                        Parameter.integer("length",
+                                RandomPasswordGenerator.MIN_LENGTH, RandomPasswordGenerator.MAX_LENGTH),
+                        RandomPasswordRequest::new, (request, progress) -> generatePassword(request)),
                 ToolDeclaration.of("-viewsql", "View all stored passwords in the database.",
-                        Parameter.unchecked("databasePath"),
-                        Cli::uncheckedArguments, (arguments, progress) -> viewSqlite(arguments)));
+                        Parameter.path("databasePath"),
+                        ViewPasswordsRequest::new, (request, progress) -> viewSqlite(request)));
     }
 
     /**
@@ -134,16 +137,15 @@ final class Cli {
         out.printf("Hash Result: %s%n", comparison.equal() ? "Hash Correct" : "File has been modify");
     }
 
-    private void generatePassword(String[] arguments) throws Exception {
-        int length = parseLength(arguments[0]);
+    private void generatePassword(RandomPasswordRequest request) throws Exception {
         try (PasswordStore store = PasswordStore.create(database)) {
-            String password = new RandomPasswordGenerator(store).generate(length);
+            String password = new RandomPasswordGenerator(store).generate(request.length());
             out.printf("Random Password: %s\n", password);
         }
     }
 
-    private void viewSqlite(String[] arguments) throws Exception {
-        try (PasswordStore store = PasswordStore.open(Path.of(arguments[0]))) {
+    private void viewSqlite(ViewPasswordsRequest request) throws Exception {
+        try (PasswordStore store = PasswordStore.open(request.databasePath())) {
             List<String> passwords = store.all();
             passwords.forEach(out::println);
             out.printf("Total Records: %d%n", passwords.size());
@@ -194,17 +196,6 @@ final class Cli {
             throw new UsageException("An output file name is required");
         }
         return Path.of(name);
-    }
-
-    /**
-     * @throws UsageException when the argument is not a number
-     */
-    private static int parseLength(String argument) {
-        try {
-            return Integer.parseInt(argument);
-        } catch (NumberFormatException e) {
-            throw new UsageException("Not a number: " + argument);
-        }
     }
 
     /**

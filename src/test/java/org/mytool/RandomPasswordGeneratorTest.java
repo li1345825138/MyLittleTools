@@ -2,11 +2,15 @@ package org.mytool;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RandomPasswordGeneratorTest {
@@ -19,36 +23,31 @@ class RandomPasswordGeneratorTest {
     }
 
     @Test
-    void clampsTheLengthUpToTheDocumentedMinimum() {
-        assertEquals(8, RandomPasswordGenerator.clampLength(0));
-        assertEquals(8, RandomPasswordGenerator.clampLength(1));
-        assertEquals(8, RandomPasswordGenerator.clampLength(-5));
-        assertEquals(8, RandomPasswordGenerator.clampLength(8));
-    }
-
-    @Test
-    void clampsTheLengthDownToTheDocumentedMaximum() {
-        assertEquals(1024, RandomPasswordGenerator.clampLength(1024));
-        assertEquals(1024, RandomPasswordGenerator.clampLength(5000));
-    }
-
-    @Test
-    void leavesAReasonableLengthAlone() {
-        assertEquals(12, RandomPasswordGenerator.clampLength(12));
-        assertEquals(64, RandomPasswordGenerator.clampLength(64));
-    }
-
-    @Test
     void generateHonoursTheRequestedLength() throws Exception {
         try (PasswordStore store = store()) {
             assertEquals(16, new RandomPasswordGenerator(store).generate(16).length());
         }
     }
 
-    @Test
-    void generateAppliesTheMinimumBeforeGenerating() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {8, 1024})
+    void generateStoresAPasswordOfEitherBoundaryLength(int length) throws Exception {
         try (PasswordStore store = store()) {
-            assertEquals(8, new RandomPasswordGenerator(store).generate(0).length());
+            String password = new RandomPasswordGenerator(store).generate(length);
+
+            assertEquals(length, password.length());
+            assertEquals(List.of(password), store.all());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {7, 1, 0, -5, 1025, 5000})
+    void generateRejectsALengthOutsideTheRangeAndStoresNothing(int length) throws Exception {
+        try (PasswordStore store = store()) {
+            RandomPasswordGenerator generator = new RandomPasswordGenerator(store);
+
+            assertThrows(IllegalArgumentException.class, () -> generator.generate(length));
+            assertTrue(store.all().isEmpty(), "a rejected length must not store a password");
         }
     }
 
