@@ -9,9 +9,15 @@ One independent thing the program can do — merge PDFs, convert WEBP to JPG, ge
 _Avoid_: command, operation, feature
 
 **Option**:
-The way a user selects a Tool on the command line: a name (e.g. `-mi`) plus the number of arguments that Tool expects.
+A named way to select a Tool in the Cli (e.g. `-mi`), with an ordered list of required arguments.
 _Avoid_: flag, switch, command
 
 **Cli**:
-One command-line invocation and its outcome: the Option is resolved, arity is checked, the Tool runs, help is rendered, failures map to exit codes, and internal failures are logged.
+One command-line invocation and its outcome: a Help Request, a Tool run, or a failure.
 _Avoid_: application, runner, command handler
+
+**Help Request**:
+A request for Cli usage information without selecting a Tool.
+
+**Tool Request**:
+A selected Tool with the values for its required arguments.
