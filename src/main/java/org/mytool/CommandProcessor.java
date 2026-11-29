@@ -24,7 +24,6 @@ record CommandProcessor(Option option, Progress progress) {
             case HASH_COMPARE -> compareHash(arguments);
             case WEBP_TO_JPG -> convertWebp(arguments);
             case JPGS_TO_PDF -> convertJpgsToPdf(arguments);
-            case HELP_MSG -> Main.printHelp();
             case MERGE_PDFS -> mergePdfs(arguments);
             case MERGE_MULTI_JPGS -> mergeImages(arguments);
             case RAND_PASS -> generatePassword(arguments);
