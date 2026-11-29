@@ -91,12 +91,15 @@ final class ToolDeclaration {
      * Builds this Tool's Tool Request. Every argument is parsed before
      * anything runs.
      *
-     * @param arguments one argument per parameter, in order
+     * @param arguments what the user typed after the Option's name, in order
+     * @throws ArgumentCountException when that is not exactly one argument per
+     *                                parameter; no argument has been parsed
+     * @throws UsageException         when an argument is not a value its
+     *                                parameter accepts
      */
     BoundRequest bind(List<String> arguments) {
         if (arguments.size() != parameters.size()) {
-            throw new IllegalArgumentException(
-                    optionName + " takes " + parameters.size() + " argument(s), not " + arguments.size());
+            throw new ArgumentCountException(optionName, parameters.size(), arguments.size());
         }
         return binding.apply(arguments);
     }

@@ -57,7 +57,8 @@ final class Cli {
             Optional<HelpRequest> help = HelpRequest.named(name);
             if (help.isPresent()) {
                 if (!arguments.isEmpty()) {
-                    return rejectWithHelp(wrongArgumentCount(name, 0, arguments.size()));
+                    // A Help Request takes no arguments. The diagnostic is worded as it is for a Tool.
+                    return rejectWithHelp(new ArgumentCountException(name, 0, arguments.size()).getMessage());
                 }
                 printHelp(help.get().format());
                 return SUCCESS;
@@ -70,12 +71,7 @@ final class Cli {
             if (selected.isEmpty()) {
                 return rejectWithHelp("Unknown option: " + name);
             }
-            ToolDeclaration tool = selected.get();
-            int expected = tool.parameters().size();
-            if (arguments.size() != expected) {
-                return rejectWithHelp(wrongArgumentCount(name, expected, arguments.size()));
-            }
-            return execute(tool, arguments, runProgress);
+            return execute(selected.get(), arguments, runProgress);
         } catch (Exception e) {
             return reportInternalFailure(e);
         }
@@ -117,6 +113,8 @@ final class Cli {
         try {
             tool.bind(arguments).execute(runProgress);
             return SUCCESS;
+        } catch (ArgumentCountException e) {
+            return rejectWithHelp(e.getMessage());
         } catch (UsageException e) {
             err.println(e.getMessage());
             return USAGE_ERROR;
@@ -190,10 +188,6 @@ final class Cli {
         err.println(diagnostic);
         printHelp(HelpFormat.PLAIN_TEXT);
         return USAGE_ERROR;
-    }
-
-    private static String wrongArgumentCount(String name, int expected, int actual) {
-        return "%s expects %d argument(s) but got %d".formatted(name, expected, actual);
     }
 
     private void printHelp(HelpFormat format) throws IOException {
