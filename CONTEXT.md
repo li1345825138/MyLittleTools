@@ -22,6 +22,12 @@ A request for Cli usage information without selecting a Tool.
 **Tool Request**:
 A selected Tool with the values for its required arguments.
 
+**Tool Result**:
+The facts a Tool returns after a successful run, such as the files it created or the outcome of a comparison.
+
+**Tool Progress**:
+A fact reported while a Tool is running, such as the start of writing an output file. Progress can be reported even when the run later fails.
+
 **Input Directory**:
 The location a media Tool reads files of its declared kind from. It is usable only if it is a directory with at least one matching file immediately inside it.
 
