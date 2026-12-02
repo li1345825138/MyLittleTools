@@ -22,5 +22,8 @@ A request for Cli usage information without selecting a Tool.
 **Tool Request**:
 A selected Tool with the values for its required arguments.
 
+**Input Directory**:
+The location a media Tool reads files of its declared kind from. It is usable only if it is a directory with at least one matching file immediately inside it.
+
 **Password History**:
 The passwords previously generated and recorded together in one store. A password is new to a history if it is not currently recorded there, regardless of what other histories contain.
