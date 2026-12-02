@@ -10,7 +10,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FileFinderTest {
 
@@ -18,37 +17,64 @@ class FileFinderTest {
     Path dir;
 
     @Test
-    void keepsOnlyTheMatchingExtensionAndSortsByName() throws IOException {
-        Files.writeString(dir.resolve("b.jpg"), "x");
-        Files.writeString(dir.resolve("a.JPG"), "x");
-        Files.writeString(dir.resolve("c.png"), "x");
+    void matchesTheExtensionAndSortsByNameIgnoringCase() throws IOException {
+        Path second = Files.writeString(dir.resolve("B.JPG"), "x");
+        Path first = Files.writeString(dir.resolve("a.jpg"), "x");
+        Files.writeString(dir.resolve("c.jpeg"), "x");
 
-        List<String> found = FileFinder.find(dir, ".jpg").stream()
-                .map(path -> path.getFileName().toString())
-                .toList();
-
-        assertEquals(List.of("a.JPG", "b.jpg"), found);
+        assertEquals(List.of(first, second), FileFinder.find(jpgsIn(dir.toString())));
     }
 
     @Test
-    void returnsAnEmptyListRatherThanNull() throws IOException {
+    void rejectsAnEmptyDirectoryAndNamesItAsTyped() {
+        String typed = dir + "//";
+
+        UsageException failure = assertThrows(UsageException.class, () -> FileFinder.find(jpgsIn(typed)));
+
+        assertEquals("No .jpg files in " + typed, failure.getMessage());
+    }
+
+    @Test
+    void rejectsADirectoryWithOnlyNonmatchingFiles() throws IOException {
         Files.writeString(dir.resolve("notes.txt"), "x");
+        String typed = dir.toString();
 
-        assertTrue(FileFinder.find(dir, ".jpg").isEmpty());
+        UsageException failure = assertThrows(UsageException.class, () -> FileFinder.find(jpgsIn(typed)));
+
+        assertEquals("No .jpg files in " + typed, failure.getMessage());
     }
 
     @Test
-    void skipsSubdirectoriesThatLookLikeMatches() throws IOException {
-        Files.createDirectory(dir.resolve("nested.jpg"));
+    void ignoresAMatchingSubdirectoryAndItsContents() throws IOException {
+        Path nested = Files.createDirectory(dir.resolve("nested.jpg"));
+        Files.writeString(nested.resolve("inside.jpg"), "x");
+        String typed = dir.toString();
 
-        assertTrue(FileFinder.find(dir, ".jpg").isEmpty());
+        UsageException failure = assertThrows(UsageException.class, () -> FileFinder.find(jpgsIn(typed)));
+
+        assertEquals("No .jpg files in " + typed, failure.getMessage());
     }
 
     @Test
-    void rejectsAPathThatIsNotADirectory() {
-        UsageException failure = assertThrows(UsageException.class,
-                () -> FileFinder.find(dir.resolve("missing"), ".jpg"));
+    void rejectsAMissingPathAndNamesItAsTyped() {
+        String typed = dir + "//missing/";
 
-        assertTrue(failure.getMessage().contains("not a directory"));
+        UsageException failure = assertThrows(UsageException.class, () -> FileFinder.find(jpgsIn(typed)));
+
+        assertEquals(typed + " is not a directory", failure.getMessage());
+    }
+
+    @Test
+    void rejectsARegularFileAndNamesItAsTyped() throws IOException {
+        Files.writeString(dir.resolve("a-file"), "x");
+        String typed = dir + "//a-file/";
+
+        UsageException failure = assertThrows(UsageException.class, () -> FileFinder.find(jpgsIn(typed)));
+
+        assertEquals(typed + " is not a directory", failure.getMessage());
+    }
+
+    private static InputDirectory jpgsIn(String text) {
+        return new InputDirectory(new PathArgument(text, Path.of(text)), ".jpg");
     }
 }

@@ -424,7 +424,8 @@ class CliTest {
 
     @ParameterizedTest
     @CsvSource({"-w, .webp,", "-p, .jpg, out.pdf", "-m, .pdf, out.pdf", "-mi, .jpg, out.jpg"})
-    void anEmptyDirectoryIsAUsageErrorForEveryMediaTool(String option, String extension, String outputName) {
+    void anEmptyDirectoryIsAUsageErrorForEveryMediaTool(String option, String extension, String outputName)
+            throws IOException {
         // -w names its own outputs, so it takes the directory alone.
         String[] args = outputName == null
                 ? new String[]{option, tempDir.toString()}
@@ -432,44 +433,52 @@ class CliTest {
 
         assertEquals(2, cli().run(args));
         assertMediaUsageError("No " + extension + " files in " + tempDir);
+        assertEquals(List.of(), fileNames(), "no output must be created");
     }
 
     @ParameterizedTest
     @CsvSource({"-w, .webp,", "-p, .jpg, out.pdf", "-m, .pdf, out.pdf", "-mi, .jpg, out.jpg"})
-    void anEmptyDirectoryIsNamedInTheTextTheUserTypedForIt(String option, String extension, String outputName)
+    void aDirectoryWithNoMatchesIsNamedAsTypedAndExistingOutputIsKept(
+            String option, String extension, String outputName)
             throws IOException {
-        Files.createDirectory(tempDir.resolve("empty"));
+        Path directory = Files.createDirectory(tempDir.resolve("input"));
+        Path output = outputName == null ? directory.resolve("out.jpg") : tempDir.resolve(outputName);
+        Files.writeString(output, "keep me");
         // Not the text its parsed path prints as: parsing drops a doubled and a trailing separator.
-        String typed = tempDir + "//empty/";
+        String typed = tempDir + "//input/";
         // -w names its own outputs, so it takes the directory alone.
         String[] args = outputName == null
                 ? new String[]{option, typed}
-                : new String[]{option, typed, tempDir.resolve(outputName).toString()};
+                : new String[]{option, typed, output.toString()};
 
         assertEquals(2, cli().run(args));
         assertMediaUsageError("No " + extension + " files in " + typed);
+        assertEquals("keep me", Files.readString(output), "the existing file must not be overwritten");
     }
 
     @Test
-    void aPathThatIsNotADirectoryIsAUsageError() {
-        Path missing = tempDir.resolve("missing");
+    void aMissingInputDirectoryIsAUsageErrorAndCreatesNothing() throws IOException {
+        String typed = tempDir + "//missing/";
+        Path output = tempDir.resolve("out.jpg");
 
-        assertEquals(2, cli().run(new String[]{"-mi", missing.toString(), "out.jpg"}));
-        assertMediaUsageError(missing + " is not a directory");
+        assertEquals(2, cli().run(new String[]{"-mi", typed, output.toString()}));
+        assertMediaUsageError(typed + " is not a directory");
+        assertEquals(List.of(), fileNames(), "no output must be created");
     }
 
     @ParameterizedTest
     @CsvSource({"-w,", "-p, out.pdf", "-m, out.pdf", "-mi, out.jpg"})
     void aFileGivenAsTheInputDirectoryIsAUsageErrorForEveryMediaTool(String option, String outputName)
             throws IOException {
-        Path file = Files.writeString(tempDir.resolve("a-file"), "not a directory");
+        Files.writeString(tempDir.resolve("a-file"), "not a directory");
+        String typed = tempDir + "//a-file/";
         // -w names its own outputs, so it takes the directory alone.
         String[] args = outputName == null
-                ? new String[]{option, file.toString()}
-                : new String[]{option, file.toString(), tempDir.resolve(outputName).toString()};
+                ? new String[]{option, typed}
+                : new String[]{option, typed, tempDir.resolve(outputName).toString()};
 
         assertEquals(2, cli().run(args));
-        assertMediaUsageError(file + " is not a directory");
+        assertMediaUsageError(typed + " is not a directory");
         assertEquals(List.of("a-file"), fileNames());
     }
 

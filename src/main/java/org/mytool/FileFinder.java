@@ -19,24 +19,29 @@ final class FileFinder {
     }
 
     /**
-     * @param dir       the directory to search
-     * @param extension the extension to keep, matched case-insensitively
-     * @return the matching files sorted by name, or an empty list when the
-     *         directory holds none
-     * @throws UsageException when the path is not a directory
+     * @param source the directory to search and the extension to match case-insensitively
+     * @return a nonempty list of matching files, sorted by name ignoring case
+     * @throws UsageException when the path is not a directory or has no matching files
      */
-    static List<Path> find(Path dir, String extension) throws IOException {
+    static List<Path> find(InputDirectory source) throws IOException {
+        PathArgument directory = source.directory();
+        Path dir = directory.path();
         if (!Files.isDirectory(dir)) {
-            throw new UsageException(dir + " is not a directory");
+            throw new UsageException(directory.text() + " is not a directory");
         }
-        String suffix = extension.toLowerCase(Locale.ROOT);
+        String suffix = source.extension().toLowerCase(Locale.ROOT);
+        List<Path> matches;
         try (Stream<Path> entries = Files.list(dir)) {
-            return entries
+            matches = entries
                     .filter(Files::isRegularFile)
                     .filter(file -> file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(suffix))
                     .sorted((left, right) -> left.getFileName().toString()
                             .compareToIgnoreCase(right.getFileName().toString()))
                     .toList();
         }
+        if (matches.isEmpty()) {
+            throw new UsageException("No " + source.extension() + " files in " + directory.text());
+        }
+        return matches;
     }
 }

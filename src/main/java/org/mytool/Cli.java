@@ -145,39 +145,28 @@ final class Cli {
     }
 
     private void convertWebp(WebpRequest request, Progress runProgress) throws IOException {
-        List<Path> webps = filesIn(request.source());
+        List<Path> webps = FileFinder.find(request.source());
         WebpConverter.Result result = new WebpConverter().convert(webps, runProgress);
         out.printf("Converted %d WEBP file(s) to JPG%n", result.outputs().size());
     }
 
     private void convertJpgsToPdf(MergeRequest request, Progress runProgress) throws IOException {
-        List<Path> images = filesIn(request.source());
+        List<Path> images = FileFinder.find(request.source());
         JpgToPdf.Result result = new JpgToPdf().convert(images, request.output(), runProgress);
         out.printf("Wrote %d page(s) to %s%n", result.pageCount(), result.output());
     }
 
     private void mergePdfs(MergeRequest request, Progress runProgress) throws IOException {
-        List<Path> pdfs = filesIn(request.source());
+        List<Path> pdfs = FileFinder.find(request.source());
         PdfMerger.Result result = new PdfMerger().merge(pdfs, request.output(), runProgress);
         out.printf("Merged %d PDF(s) into %s%n", result.sourceCount(), result.output());
     }
 
     private void mergeImages(MergeRequest request, Progress runProgress) throws IOException {
-        List<Path> images = filesIn(request.source());
+        List<Path> images = FileFinder.find(request.source());
         ImageStacker.Result result = new ImageStacker().stack(images, request.output(), runProgress);
         out.printf("Merged %d image(s) into %s (%dx%d)%n",
                 result.imageCount(), result.output(), result.width(), result.height());
-    }
-
-    /**
-     * @throws UsageException when the directory holds no files of its kind
-     */
-    private static List<Path> filesIn(InputDirectory source) throws IOException {
-        List<Path> files = FileFinder.find(source.directory().path(), source.extension());
-        if (files.isEmpty()) {
-            throw new UsageException("No " + source.extension() + " files in " + source.directory().text());
-        }
-        return files;
     }
 
     /**
