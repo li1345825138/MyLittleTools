@@ -27,32 +27,22 @@ class FileFinderTest {
 
     @Test
     void rejectsAnEmptyDirectoryAndNamesItAsTyped() {
-        String typed = dir + "//";
-
-        UsageException failure = assertThrows(UsageException.class, () -> FileFinder.find(jpgsIn(typed)));
-
-        assertEquals("No .jpg files in " + typed, failure.getMessage());
+        assertNoMatchingJpgs(dir + "//");
     }
 
     @Test
     void rejectsADirectoryWithOnlyNonmatchingFiles() throws IOException {
         Files.writeString(dir.resolve("notes.txt"), "x");
-        String typed = dir.toString();
 
-        UsageException failure = assertThrows(UsageException.class, () -> FileFinder.find(jpgsIn(typed)));
-
-        assertEquals("No .jpg files in " + typed, failure.getMessage());
+        assertNoMatchingJpgs(dir.toString());
     }
 
     @Test
     void ignoresAMatchingSubdirectoryAndItsContents() throws IOException {
         Path nested = Files.createDirectory(dir.resolve("nested.jpg"));
         Files.writeString(nested.resolve("inside.jpg"), "x");
-        String typed = dir.toString();
 
-        UsageException failure = assertThrows(UsageException.class, () -> FileFinder.find(jpgsIn(typed)));
-
-        assertEquals("No .jpg files in " + typed, failure.getMessage());
+        assertNoMatchingJpgs(dir.toString());
     }
 
     @Test
@@ -72,6 +62,11 @@ class FileFinderTest {
         UsageException failure = assertThrows(UsageException.class, () -> FileFinder.find(jpgsIn(typed)));
 
         assertEquals(typed + " is not a directory", failure.getMessage());
+    }
+
+    private static void assertNoMatchingJpgs(String typed) {
+        UsageException failure = assertThrows(UsageException.class, () -> FileFinder.find(jpgsIn(typed)));
+        assertEquals("No .jpg files in " + typed, failure.getMessage());
     }
 
     private static InputDirectory jpgsIn(String text) {

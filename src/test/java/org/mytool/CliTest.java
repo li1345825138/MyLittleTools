@@ -21,18 +21,23 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class CliTest {
 
@@ -505,6 +510,40 @@ class CliTest {
         assertEquals("", stderr.toString(StandardCharsets.UTF_8));
         assertEquals(List.of(expectedReads.split(", ")),
                 progressRuns.getFirst().steps.stream().filter(step -> step.startsWith("reading ")).toList());
+    }
+
+    @Test
+    void aDirectoryThatCannotBeListedIsAnInternalFailure() throws IOException {
+        Path directory = Files.createDirectory(tempDir.resolve("input"));
+        Path output = tempDir.resolve("out.pdf");
+        assumeTrue(Files.getFileStore(directory).supportsFileAttributeView(PosixFileAttributeView.class),
+                "The temporary file store does not support POSIX permissions");
+        Set<PosixFilePermission> originalPermissions = Files.getPosixFilePermissions(directory);
+
+        Files.setPosixFilePermissions(directory, Set.of(PosixFilePermission.OWNER_EXECUTE));
+        try {
+            assertTrue(Files.isDirectory(directory));
+            AccessDeniedException scanFailure = null;
+            try (Stream<Path> ignored = Files.list(directory)) {
+                // A privileged process may still be able to list the directory.
+            } catch (AccessDeniedException denied) {
+                scanFailure = denied;
+            }
+            assumeTrue(scanFailure != null, "The process can list the directory without read permission");
+
+            assertEquals(1, cli().run(new String[]{"-p", directory.toString(), output.toString()}));
+            assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+            assertEquals(scanFailure.getLocalizedMessage() + System.lineSeparator(),
+                    stderr.toString(StandardCharsets.UTF_8));
+            assertEquals(1, logged.size());
+            AccessDeniedException loggedFailure = assertInstanceOf(AccessDeniedException.class, logged.getFirst());
+            assertEquals(directory.toString(), loggedFailure.getFile());
+            assertEquals(1, progressRuns.size());
+            assertTrue(progressRuns.getFirst().steps.isEmpty());
+            assertTrue(Files.notExists(output));
+        } finally {
+            Files.setPosixFilePermissions(directory, originalPermissions);
+        }
     }
 
     @Test
