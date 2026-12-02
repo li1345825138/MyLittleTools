@@ -25,7 +25,7 @@ class RandomPasswordGeneratorTest {
     @Test
     void generateHonoursTheRequestedLength() throws Exception {
         try (PasswordStore store = store()) {
-            assertEquals(16, new RandomPasswordGenerator(store).generate(16).length());
+            assertEquals(16, new RandomPasswordGenerator(store::storeIfAbsent).generate(16).length());
         }
     }
 
@@ -33,7 +33,7 @@ class RandomPasswordGeneratorTest {
     @ValueSource(ints = {8, 1024})
     void generateStoresAPasswordOfEitherBoundaryLength(int length) throws Exception {
         try (PasswordStore store = store()) {
-            String password = new RandomPasswordGenerator(store).generate(length);
+            String password = new RandomPasswordGenerator(store::storeIfAbsent).generate(length);
 
             assertEquals(length, password.length());
             assertEquals(List.of(password), store.all());
@@ -44,7 +44,7 @@ class RandomPasswordGeneratorTest {
     @ValueSource(ints = {7, 1, 0, -5, 1025, 5000})
     void generateRejectsALengthOutsideTheRangeAndStoresNothing(int length) throws Exception {
         try (PasswordStore store = store()) {
-            RandomPasswordGenerator generator = new RandomPasswordGenerator(store);
+            RandomPasswordGenerator generator = new RandomPasswordGenerator(store::storeIfAbsent);
 
             assertThrows(IllegalArgumentException.class, () -> generator.generate(length));
             assertTrue(store.all().isEmpty(), "a rejected length must not store a password");
@@ -54,7 +54,7 @@ class RandomPasswordGeneratorTest {
     @Test
     void everyGeneratedPasswordIsStored() throws Exception {
         try (PasswordStore store = store()) {
-            RandomPasswordGenerator generator = new RandomPasswordGenerator(store);
+            RandomPasswordGenerator generator = new RandomPasswordGenerator(store::storeIfAbsent);
 
             for (int i = 0; i < 20; i++) {
                 String password = generator.generate(8);
@@ -69,7 +69,7 @@ class RandomPasswordGeneratorTest {
     @Test
     void consecutivePasswordsDiffer() throws Exception {
         try (PasswordStore store = store()) {
-            RandomPasswordGenerator generator = new RandomPasswordGenerator(store);
+            RandomPasswordGenerator generator = new RandomPasswordGenerator(store::storeIfAbsent);
 
             assertNotEquals(generator.generate(12), generator.generate(12));
         }

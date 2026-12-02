@@ -131,7 +131,7 @@ final class Cli {
 
     private void generatePassword(RandomPasswordRequest request) throws Exception {
         try (PasswordStore store = PasswordStore.create(database)) {
-            String password = new RandomPasswordGenerator(store).generate(request.length());
+            String password = new RandomPasswordGenerator(store::storeIfAbsent).generate(request.length());
             out.printf("Random Password: %s\n", password);
         }
     }
