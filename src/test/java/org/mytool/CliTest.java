@@ -27,6 +27,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -235,15 +236,16 @@ class CliTest {
     }
 
     @Test
-    void viewSqlPrintsEveryRecordAndTheTotalFromTheGivenDatabase() throws Exception {
+    void viewSqlPrintsEveryRecordInStorageOrderIncludingLegacyNulls() throws Exception {
         Path database = tempDir.resolve("records.sql");
         try (PasswordStore store = PasswordStore.create(database)) {
-            store.storeIfAbsent("first-password");
-            store.storeIfAbsent("second-password");
+            store.storeIfAbsent("z-password");
+            store.storeIfAbsent(null);
+            store.storeIfAbsent("a-password");
         }
 
         assertEquals(0, cli().run(new String[]{"-viewsql", database.toString()}));
-        assertEquals("first-password%nsecond-password%nTotal Records: 2%n".formatted(),
+        assertEquals("z-password%nnull%na-password%nTotal Records: 3%n".formatted(),
                 stdout.toString(StandardCharsets.UTF_8));
         assertEquals("", stderr.toString(StandardCharsets.UTF_8));
         assertTrue(logged.isEmpty());
@@ -323,13 +325,15 @@ class CliTest {
         Cli cli = cli();
 
         assertEquals(0, cli.run(new String[]{"-randpass", Integer.toString(length)}));
-        List<String> lines = stdout.toString(StandardCharsets.UTF_8).lines().toList();
+        String output = stdout.toString(StandardCharsets.UTF_8);
+        List<String> lines = output.lines().toList();
         assertEquals(1, lines.size());
         String prefix = "Random Password: ";
         String line = lines.getFirst();
         assertTrue(line.startsWith(prefix), line);
         String password = line.substring(prefix.length());
         assertEquals(length, password.length());
+        assertEquals(line + "\n", output);
 
         stdout.reset();
         assertEquals(0, cli.run(new String[]{"-viewsql", passwordDatabase().toString()}));
@@ -355,6 +359,20 @@ class CliTest {
         assertEquals(2, cli().run(new String[]{"-randpass", "1025"}));
         assertInvalidArgument("Invalid length: must be an integer from 8 to 1024 (inclusive)");
         assertEquals("not a database", Files.readString(passwordDatabase()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-randpass", "-viewsql"})
+    void aPasswordDatabaseFailureIsLoggedWithoutPrintingAResult(String option) throws IOException {
+        Files.writeString(passwordDatabase(), "not a database");
+        String argument = option.equals("-randpass") ? "12" : passwordDatabase().toString();
+
+        assertEquals(1, cli().run(new String[]{option, argument}));
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        assertEquals(1, logged.size());
+        SQLException failure = assertInstanceOf(SQLException.class, logged.getFirst());
+        assertTrue(failure.getMessage().contains("file is not a database"));
+        assertEquals(failure.getLocalizedMessage() + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
     }
 
     @Test
@@ -703,10 +721,11 @@ class CliTest {
     }
 
     @Test
-    void toolIoFailurePrintsAndLogsTheError() {
+    void aHashReadFailurePrintsAndLogsTheErrorWithoutAResult() throws IOException {
+        Path first = Files.writeString(tempDir.resolve("first.txt"), "first");
         Path missing = tempDir.resolve("missing.txt");
 
-        assertEquals(1, cli().run(new String[]{"-hash", missing.toString(), missing.toString()}));
+        assertEquals(1, cli().run(new String[]{"-hash", first.toString(), missing.toString()}));
         assertEquals("", stdout.toString(StandardCharsets.UTF_8));
         assertEquals(missing + System.lineSeparator(), stderr.toString(StandardCharsets.UTF_8));
         assertEquals(1, logged.size());
@@ -722,6 +741,16 @@ class CliTest {
 
         assertEquals(1, cliWithUnwritableStdout(logged::add).run(args));
         assertHelpWriteFailed("");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-hash", "-randpass", "-viewsql"})
+    void aFailedResultWriteDoesNotChangeTheToolExitCode(String option) throws Exception {
+        String[] args = Stream.concat(Stream.of(option), runnableArguments(option).stream()).toArray(String[]::new);
+
+        assertEquals(0, cliWithUnwritableStdout(logged::add).run(args));
+        assertEquals("", stderr.toString(StandardCharsets.UTF_8));
+        assertTrue(logged.isEmpty());
     }
 
     @ParameterizedTest

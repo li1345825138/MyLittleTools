@@ -22,7 +22,7 @@ final class ToolDeclaration {
      */
     @FunctionalInterface
     interface Execution<R> {
-        void execute(R request, Progress progress) throws Exception;
+        ToolResult execute(R request, Progress progress) throws Exception;
     }
 
     /**
@@ -31,7 +31,7 @@ final class ToolDeclaration {
      */
     @FunctionalInterface
     interface BoundRequest {
-        void execute(Progress progress) throws Exception;
+        ToolResult execute(Progress progress) throws Exception;
     }
 
     private final String optionName;

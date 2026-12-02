@@ -22,6 +22,7 @@ final class Cli {
     private static final int USAGE_ERROR = 2;
 
     private final PrintStream out;
+    private final ToolOutputRenderer renderer;
     private final PrintStream err;
     private final Consumer<Exception> logSink;
     private final Supplier<Progress> progressFactory;
@@ -31,6 +32,7 @@ final class Cli {
     Cli(PrintStream out, PrintStream err, Consumer<Exception> logSink,
         Supplier<Progress> progressFactory, Path database) {
         this.out = out;
+        this.renderer = new ToolOutputRenderer(out);
         this.err = err;
         this.logSink = logSink;
         this.progressFactory = progressFactory;
@@ -111,7 +113,8 @@ final class Cli {
 
     private int execute(ToolDeclaration tool, List<String> arguments, Progress runProgress) throws Exception {
         try {
-            tool.bind(arguments).execute(runProgress);
+            ToolResult result = tool.bind(arguments).execute(runProgress);
+            renderer.render(result);
             return SUCCESS;
         } catch (ArgumentCountException e) {
             return rejectWithHelp(e.getMessage());
@@ -121,52 +124,56 @@ final class Cli {
         }
     }
 
-    private void compareHash(HashRequest request) throws IOException {
+    private ToolResult.HashComparison compareHash(HashRequest request) throws IOException {
         HashComparer.Comparison comparison =
                 new HashComparer().compare(request.file1().path(), request.file2().path());
-        out.printf("FILE 1: %s  Hash: %s%n", request.file1().text(), comparison.file1Hash());
-        out.printf("FILE 2: %s  Hash: %s%n", request.file2().text(), comparison.file2Hash());
-        out.printf("Hash Result: %s%n", comparison.equal() ? "Hash Correct" : "File has been modify");
+        return new ToolResult.HashComparison(request.file1().text(), comparison.file1Hash(),
+                request.file2().text(), comparison.file2Hash(), comparison.equal());
     }
 
-    private void generatePassword(RandomPasswordRequest request) throws Exception {
+    private ToolResult.GeneratedPassword generatePassword(RandomPasswordRequest request) throws Exception {
+        String password;
         try (PasswordStore store = PasswordStore.create(database)) {
-            String password = new RandomPasswordGenerator(store::storeIfAbsent).generate(request.length());
-            out.printf("Random Password: %s\n", password);
+            password = new RandomPasswordGenerator(store::storeIfAbsent).generate(request.length());
         }
+        return new ToolResult.GeneratedPassword(password);
     }
 
-    private void viewSqlite(ViewPasswordsRequest request) throws Exception {
+    private ToolResult.PasswordHistory viewSqlite(ViewPasswordsRequest request) throws Exception {
+        List<String> passwords;
         try (PasswordStore store = PasswordStore.open(request.databasePath().path())) {
-            List<String> passwords = store.all();
-            passwords.forEach(out::println);
-            out.printf("Total Records: %d%n", passwords.size());
+            passwords = store.all();
         }
+        return new ToolResult.PasswordHistory(passwords);
     }
 
-    private void convertWebp(WebpRequest request, Progress runProgress) throws IOException {
+    private ToolResult convertWebp(WebpRequest request, Progress runProgress) throws IOException {
         List<Path> webps = FileFinder.find(request.source());
         WebpConverter.Result result = new WebpConverter().convert(webps, runProgress);
         out.printf("Converted %d WEBP file(s) to JPG%n", result.outputs().size());
+        return ToolResult.MediaOutputAlreadyWritten.INSTANCE;
     }
 
-    private void convertJpgsToPdf(MergeRequest request, Progress runProgress) throws IOException {
+    private ToolResult convertJpgsToPdf(MergeRequest request, Progress runProgress) throws IOException {
         List<Path> images = FileFinder.find(request.source());
         JpgToPdf.Result result = new JpgToPdf().convert(images, request.output(), runProgress);
         out.printf("Wrote %d page(s) to %s%n", result.pageCount(), result.output());
+        return ToolResult.MediaOutputAlreadyWritten.INSTANCE;
     }
 
-    private void mergePdfs(MergeRequest request, Progress runProgress) throws IOException {
+    private ToolResult mergePdfs(MergeRequest request, Progress runProgress) throws IOException {
         List<Path> pdfs = FileFinder.find(request.source());
         PdfMerger.Result result = new PdfMerger().merge(pdfs, request.output(), runProgress);
         out.printf("Merged %d PDF(s) into %s%n", result.sourceCount(), result.output());
+        return ToolResult.MediaOutputAlreadyWritten.INSTANCE;
     }
 
-    private void mergeImages(MergeRequest request, Progress runProgress) throws IOException {
+    private ToolResult mergeImages(MergeRequest request, Progress runProgress) throws IOException {
         List<Path> images = FileFinder.find(request.source());
         ImageStacker.Result result = new ImageStacker().stack(images, request.output(), runProgress);
         out.printf("Merged %d image(s) into %s (%dx%d)%n",
                 result.imageCount(), result.output(), result.width(), result.height());
+        return ToolResult.MediaOutputAlreadyWritten.INSTANCE;
     }
 
     /**
