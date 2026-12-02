@@ -21,3 +21,6 @@ A request for Cli usage information without selecting a Tool.
 
 **Tool Request**:
 A selected Tool with the values for its required arguments.
+
+**Password History**:
+The passwords previously generated and recorded together in one store. A password is new if it has not been recorded in that history, regardless of what other histories contain.
