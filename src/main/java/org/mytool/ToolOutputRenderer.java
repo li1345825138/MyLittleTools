@@ -1,13 +1,30 @@
 package org.mytool;
 
 import java.io.PrintStream;
+import java.nio.file.Path;
 
-final class ToolOutputRenderer {
+final class ToolOutputRenderer implements Progress {
 
     private final PrintStream out;
 
     ToolOutputRenderer(PrintStream out) {
         this.out = out;
+    }
+
+    @Override
+    public void reading(Path file) {
+        out.println("[+] Reading: " + file);
+    }
+
+    @Override
+    public void registeringPdfSource(Path file) {
+        // Keep the existing Reading line for PDF merge sources.
+        reading(file);
+    }
+
+    @Override
+    public void writing(Path file) {
+        out.println("[+] Writing: " + file);
     }
 
     void render(ToolResult result) {
@@ -22,8 +39,14 @@ final class ToolOutputRenderer {
                 history.passwords().forEach(out::println);
                 out.printf("Total Records: %d%n", history.passwords().size());
             }
-            case ToolResult.MediaOutputAlreadyWritten ignored -> {
-            }
+            case WebpConverter.Result converted -> out.printf("Converted %d WEBP file(s) to JPG%n",
+                    converted.outputs().size());
+            case JpgToPdf.Result converted -> out.printf("Wrote %d page(s) to %s%n",
+                    converted.pageCount(), converted.output());
+            case PdfMerger.Result merged -> out.printf("Merged %d PDF(s) into %s%n",
+                    merged.sourceCount(), merged.output());
+            case ImageStacker.Result stacked -> out.printf("Merged %d image(s) into %s (%dx%d)%n",
+                    stacked.imageCount(), stacked.output(), stacked.width(), stacked.height());
         }
     }
 }

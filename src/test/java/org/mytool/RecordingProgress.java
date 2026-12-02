@@ -18,12 +18,12 @@ final class RecordingProgress implements Progress {
     }
 
     @Override
-    public void writing(Path file) {
-        steps.add("writing " + file.getFileName());
+    public void registeringPdfSource(Path file) {
+        steps.add("registering " + file.getFileName());
     }
 
     @Override
-    public void done() {
-        steps.add("done");
+    public void writing(Path file) {
+        steps.add("writing " + file.getFileName());
     }
 }

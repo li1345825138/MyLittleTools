@@ -21,7 +21,7 @@ final class ImageStacker {
     record Layout(int width, int height, List<Integer> yOffsets) {
     }
 
-    record Result(Path output, int imageCount, int width, int height) {
+    record Result(Path output, int imageCount, int width, int height) implements ToolResult {
     }
 
     /**
@@ -64,7 +64,6 @@ final class ImageStacker {
         if (!ImageIO.write(canvas, "jpg", output.toFile())) {
             throw new IOException("No JPG writer available for " + output);
         }
-        progress.done();
 
         return new Result(output, loaded.size(), layout.width(), layout.height());
     }
@@ -78,7 +77,6 @@ final class ImageStacker {
                 throw new IOException("Not a readable image: " + image);
             }
             loaded.add(buffered);
-            progress.done();
         }
         return loaded;
     }

@@ -3,8 +3,7 @@ package org.mytool;
 import java.nio.file.Path;
 
 /**
- * Reports what a Tool is doing while it works. Tests pass their own
- * implementation to capture the steps instead of printing them.
+ * Reports the start of a step while a Tool is running.
  *
  * @author li1345825138
  * @date 2026/10/10
@@ -13,29 +12,8 @@ interface Progress {
 
     void reading(Path file);
 
+    /** Reports the start of registering a PDF merge source, which is read later. */
+    void registeringPdfSource(Path file);
+
     void writing(Path file);
-
-    void done();
-
-    /**
-     * @return a Progress that narrates each step on standard output
-     */
-    static Progress console() {
-        return new Progress() {
-            @Override
-            public void reading(Path file) {
-                System.out.println("[+] Reading: " + file);
-            }
-
-            @Override
-            public void writing(Path file) {
-                System.out.println("[+] Writing: " + file);
-            }
-
-            @Override
-            public void done() {
-                // One line per step already reads clearly on a console.
-            }
-        };
-    }
 }

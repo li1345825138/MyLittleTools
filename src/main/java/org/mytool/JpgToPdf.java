@@ -23,7 +23,7 @@ import java.util.List;
  */
 final class JpgToPdf {
 
-    record Result(Path output, int pageCount) {
+    record Result(Path output, int pageCount) implements ToolResult {
     }
 
     Result convert(List<Path> images, Path output, Progress progress) throws IOException {
@@ -41,11 +41,9 @@ final class JpgToPdf {
                 try (PDPageContentStream content = new PDPageContentStream(document, page)) {
                     content.drawImage(xObject, 0, 0, buffered.getWidth(), buffered.getHeight());
                 }
-                progress.done();
             }
             progress.writing(output);
             document.save(output.toFile());
-            progress.done();
             return new Result(output, images.size());
         }
     }

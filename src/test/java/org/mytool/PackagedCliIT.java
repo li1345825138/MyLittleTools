@@ -4,6 +4,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
@@ -116,6 +118,19 @@ class PackagedCliIT {
                 .formatted(HASH_OF_FIRST, HASH_OF_FIRST);
         assertEquals(new Outcome(0, report, ""), run("-hash", ".//first.txt", "second.txt"));
         assertEquals(List.of("first.txt", "second.txt"), filesLeftBehind());
+    }
+
+    @Test
+    void jpgsToPdfPrintsProgressAndASummaryOnStdout() throws Exception {
+        Files.createDirectory(workingDirectory.resolve("images"));
+        Path input = Path.of("images", "input.jpg");
+        BufferedImage image = new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB);
+        assertTrue(ImageIO.write(image, "jpg", workingDirectory.resolve(input).toFile()));
+
+        String report = "[+] Reading: %s%n[+] Writing: report.pdf%nWrote 1 page(s) to report.pdf%n".formatted(input);
+        assertEquals(new Outcome(0, report, ""), run("-p", "images", "report.pdf"));
+        assertTrue(Files.isRegularFile(workingDirectory.resolve("report.pdf")));
+        assertEquals(List.of("images", "report.pdf"), filesLeftBehind());
     }
 
     @Test

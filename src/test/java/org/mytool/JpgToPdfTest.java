@@ -27,10 +27,11 @@ class JpgToPdfTest {
         Path first = writeJpg("01.jpg", 20, 10);
         Path second = writeJpg("02.jpg", 20, 10);
         Path output = dir.resolve("out.pdf");
+        RecordingProgress progress = new RecordingProgress();
 
-        JpgToPdf.Result result =
-                new JpgToPdf().convert(List.of(first, second), output, new RecordingProgress());
+        JpgToPdf.Result result = new JpgToPdf().convert(List.of(first, second), output, progress);
 
+        assertEquals(List.of("reading 01.jpg", "reading 02.jpg", "writing out.pdf"), progress.steps);
         assertEquals(2, result.pageCount());
         assertTrue(Files.size(output) > 0);
         try (PDDocument document = Loader.loadPDF(output.toFile())) {

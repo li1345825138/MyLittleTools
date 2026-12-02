@@ -102,7 +102,7 @@ public final class ReadmeUsage {
         Cli cli = new Cli(new PrintStream(stdout, false, StandardCharsets.UTF_8),
                 new PrintStream(stderr, false, StandardCharsets.UTF_8),
                 failure -> {
-                }, RecordingProgress::new, Path.of("unused.sql"));
+                }, Path.of("unused.sql"));
         int exitCode = cli.run(new String[]{"--help-markdown"});
         if (exitCode != 0) {
             throw new IllegalStateException("--help-markdown exited with " + exitCode + ": "

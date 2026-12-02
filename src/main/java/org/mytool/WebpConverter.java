@@ -17,7 +17,7 @@ import java.util.List;
  */
 final class WebpConverter {
 
-    record Result(List<Path> outputs) {
+    record Result(List<Path> outputs) implements ToolResult {
     }
 
     Result convert(List<Path> webps, Progress progress) throws IOException {
@@ -33,7 +33,6 @@ final class WebpConverter {
             if (!ImageIO.write(flattenToRgb(image), "jpg", jpg.toFile())) {
                 throw new IOException("No JPG writer available for " + jpg);
             }
-            progress.done();
             outputs.add(jpg);
         }
         return new Result(List.copyOf(outputs));

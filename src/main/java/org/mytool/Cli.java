@@ -10,7 +10,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 /**
  * Runs one command-line invocation and returns its exit code.
@@ -25,29 +24,24 @@ final class Cli {
     private final ToolOutputRenderer renderer;
     private final PrintStream err;
     private final Consumer<Exception> logSink;
-    private final Supplier<Progress> progressFactory;
     private final Path database;
     private final List<ToolDeclaration> tools;
 
-    Cli(PrintStream out, PrintStream err, Consumer<Exception> logSink,
-        Supplier<Progress> progressFactory, Path database) {
+    Cli(PrintStream out, PrintStream err, Consumer<Exception> logSink, Path database) {
         this.out = out;
         this.renderer = new ToolOutputRenderer(out);
         this.err = err;
         this.logSink = logSink;
-        this.progressFactory = progressFactory;
         this.database = database;
         this.tools = declareTools();
     }
 
     static Cli production() {
-        return new Cli(System.out, System.err, Cli::writeFailureLog, Progress::console,
-                Path.of("./database.sql"));
+        return new Cli(System.out, System.err, Cli::writeFailureLog, Path.of("./database.sql"));
     }
 
     int run(String[] args) {
         try {
-            Progress runProgress = progressFactory.get();
             if (args.length == 0) {
                 // A bare invocation is the Help Request that -h spells out.
                 printHelp(HelpRequest.PLAIN_TEXT.format());
@@ -73,7 +67,7 @@ final class Cli {
             if (selected.isEmpty()) {
                 return rejectWithHelp("Unknown option: " + name);
             }
-            return execute(selected.get(), arguments, runProgress);
+            return execute(selected.get(), arguments);
         } catch (Exception e) {
             return reportInternalFailure(e);
         }
@@ -111,9 +105,9 @@ final class Cli {
                         ViewPasswordsRequest::new, (request, progress) -> viewSqlite(request)));
     }
 
-    private int execute(ToolDeclaration tool, List<String> arguments, Progress runProgress) throws Exception {
+    private int execute(ToolDeclaration tool, List<String> arguments) throws Exception {
         try {
-            ToolResult result = tool.bind(arguments).execute(runProgress);
+            ToolResult result = tool.bind(arguments).execute(renderer);
             renderer.render(result);
             return SUCCESS;
         } catch (ArgumentCountException e) {
@@ -147,33 +141,24 @@ final class Cli {
         return new ToolResult.PasswordHistory(passwords);
     }
 
-    private ToolResult convertWebp(WebpRequest request, Progress runProgress) throws IOException {
+    private WebpConverter.Result convertWebp(WebpRequest request, Progress progress) throws IOException {
         List<Path> webps = FileFinder.find(request.source());
-        WebpConverter.Result result = new WebpConverter().convert(webps, runProgress);
-        out.printf("Converted %d WEBP file(s) to JPG%n", result.outputs().size());
-        return ToolResult.MediaOutputAlreadyWritten.INSTANCE;
+        return new WebpConverter().convert(webps, progress);
     }
 
-    private ToolResult convertJpgsToPdf(MergeRequest request, Progress runProgress) throws IOException {
+    private JpgToPdf.Result convertJpgsToPdf(MergeRequest request, Progress progress) throws IOException {
         List<Path> images = FileFinder.find(request.source());
-        JpgToPdf.Result result = new JpgToPdf().convert(images, request.output(), runProgress);
-        out.printf("Wrote %d page(s) to %s%n", result.pageCount(), result.output());
-        return ToolResult.MediaOutputAlreadyWritten.INSTANCE;
+        return new JpgToPdf().convert(images, request.output(), progress);
     }
 
-    private ToolResult mergePdfs(MergeRequest request, Progress runProgress) throws IOException {
+    private PdfMerger.Result mergePdfs(MergeRequest request, Progress progress) throws IOException {
         List<Path> pdfs = FileFinder.find(request.source());
-        PdfMerger.Result result = new PdfMerger().merge(pdfs, request.output(), runProgress);
-        out.printf("Merged %d PDF(s) into %s%n", result.sourceCount(), result.output());
-        return ToolResult.MediaOutputAlreadyWritten.INSTANCE;
+        return new PdfMerger().merge(pdfs, request.output(), progress);
     }
 
-    private ToolResult mergeImages(MergeRequest request, Progress runProgress) throws IOException {
+    private ImageStacker.Result mergeImages(MergeRequest request, Progress progress) throws IOException {
         List<Path> images = FileFinder.find(request.source());
-        ImageStacker.Result result = new ImageStacker().stack(images, request.output(), runProgress);
-        out.printf("Merged %d image(s) into %s (%dx%d)%n",
-                result.imageCount(), result.output(), result.width(), result.height());
-        return ToolResult.MediaOutputAlreadyWritten.INSTANCE;
+        return new ImageStacker().stack(images, request.output(), progress);
     }
 
     /**

@@ -22,10 +22,11 @@ class PdfMergerTest {
         Path one = pdfWithPages("one.pdf", 1);
         Path two = pdfWithPages("two.pdf", 2);
         Path output = dir.resolve("merged.pdf");
+        RecordingProgress progress = new RecordingProgress();
 
-        PdfMerger.Result result =
-                new PdfMerger().merge(List.of(one, two), output, new RecordingProgress());
+        PdfMerger.Result result = new PdfMerger().merge(List.of(one, two), output, progress);
 
+        assertEquals(List.of("registering one.pdf", "registering two.pdf", "writing merged.pdf"), progress.steps);
         assertEquals(2, result.sourceCount());
         try (PDDocument document = Loader.loadPDF(output.toFile())) {
             assertEquals(3, document.getNumberOfPages());
