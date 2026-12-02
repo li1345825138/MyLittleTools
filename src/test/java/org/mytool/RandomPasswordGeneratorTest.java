@@ -6,12 +6,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 class RandomPasswordGeneratorTest {
 
@@ -42,13 +45,58 @@ class RandomPasswordGeneratorTest {
 
     @ParameterizedTest
     @ValueSource(ints = {7, 1, 0, -5, 1025, 5000})
-    void generateRejectsALengthOutsideTheRangeAndStoresNothing(int length) throws Exception {
-        try (PasswordStore store = store()) {
-            RandomPasswordGenerator generator = new RandomPasswordGenerator(store::storeIfAbsent);
+    void generateRejectsALengthOutsideTheRangeBeforeRecording(int length) {
+        RandomPasswordGenerator generator = new RandomPasswordGenerator(
+                candidate -> fail("an invalid length must not reach the recorder"));
 
-            assertThrows(IllegalArgumentException.class, () -> generator.generate(length));
-            assertTrue(store.all().isEmpty(), "a rejected length must not store a password");
-        }
+        assertThrows(IllegalArgumentException.class, () -> generator.generate(length));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 3, 100})
+    void generateReturnsTheAcceptedCandidateAndStops(int acceptedAttempt) throws Exception {
+        List<String> candidates = new ArrayList<>();
+        RandomPasswordGenerator generator = new RandomPasswordGenerator(candidate -> {
+            candidates.add(candidate);
+            return candidates.size() == acceptedAttempt;
+        });
+
+        String password = generator.generate(16);
+
+        assertEquals(acceptedAttempt, candidates.size());
+        assertEquals(candidates.getLast(), password);
+    }
+
+    @Test
+    void generateFailsAfterExactlyOneHundredRejections() {
+        List<String> candidates = new ArrayList<>();
+        RandomPasswordGenerator generator = new RandomPasswordGenerator(candidate -> {
+            candidates.add(candidate);
+            return false;
+        });
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> generator.generate(16));
+
+        assertEquals(100, candidates.size());
+        assertEquals("Could not generate an unused password in 100 attempts", failure.getMessage());
+    }
+
+    @Test
+    void generatePropagatesTheRecordFailureAfterARejectionAndStops() {
+        Exception recordFailure = new Exception("could not record the password");
+        List<String> candidates = new ArrayList<>();
+        RandomPasswordGenerator generator = new RandomPasswordGenerator(candidate -> {
+            candidates.add(candidate);
+            if (candidates.size() == 2) {
+                throw recordFailure;
+            }
+            return false;
+        });
+
+        Exception failure = assertThrows(Exception.class, () -> generator.generate(16));
+
+        assertSame(recordFailure, failure);
+        assertEquals(2, candidates.size());
     }
 
     @Test
