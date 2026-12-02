@@ -30,8 +30,8 @@ final class ToolOutputRenderer implements Progress {
     void render(ToolResult result) {
         switch (result) {
             case ToolResult.HashComparison hash -> {
-                out.printf("FILE 1: %s  Hash: %s%n", hash.file1Text(), hash.file1Hash());
-                out.printf("FILE 2: %s  Hash: %s%n", hash.file2Text(), hash.file2Hash());
+                out.printf("FILE 1: %s  Hash: %s%n", hash.file1().pathText(), hash.file1().digest());
+                out.printf("FILE 2: %s  Hash: %s%n", hash.file2().pathText(), hash.file2().digest());
                 out.printf("Hash Result: %s%n", hash.equal() ? "Hash Correct" : "File has been modify");
             }
             case ToolResult.GeneratedPassword generated -> out.printf("Random Password: %s\n", generated.password());

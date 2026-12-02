@@ -121,8 +121,9 @@ final class Cli {
     private ToolResult.HashComparison compareHash(HashRequest request) throws IOException {
         HashComparer.Comparison comparison =
                 new HashComparer().compare(request.file1().path(), request.file2().path());
-        return new ToolResult.HashComparison(request.file1().text(), comparison.file1Hash(),
-                request.file2().text(), comparison.file2Hash(), comparison.equal());
+        ToolResult.HashedFile file1 = new ToolResult.HashedFile(request.file1().text(), comparison.file1Hash());
+        ToolResult.HashedFile file2 = new ToolResult.HashedFile(request.file2().text(), comparison.file2Hash());
+        return new ToolResult.HashComparison(file1, file2, comparison.equal());
     }
 
     private ToolResult.GeneratedPassword generatePassword(RandomPasswordRequest request) throws Exception {
